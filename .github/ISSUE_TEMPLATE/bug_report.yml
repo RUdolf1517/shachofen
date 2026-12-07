@@ -1,0 +1,101 @@
+name: Bug report
+description: Report a defect in the codec, CLI, documentation or build
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. **Do not use this form for security
+        vulnerabilities** — follow
+        [SECURITY.md](https://github.com/RUdolf1517/shachofen/blob/master/SECURITY.md)
+        instead.
+
+        If the bug is a data-corruption or Python/Rust compatibility problem,
+        read the priority rules in
+        [CONTRIBUTING.md §7](https://github.com/RUdolf1517/shachofen/blob/master/CONTRIBUTING.md#7-reporting-bugs)
+        first: that bug class is treated as the highest priority.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - encode
+        - decode
+        - CLI
+        - format v0 compatibility
+        - format v2 design
+        - documentation
+        - build / CI
+        - other
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: Tool version, `--version` output, or git commit.
+      placeholder: "1.0.0 or 3f2a1c9"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Linux
+        - macOS
+        - Windows
+        - other / not applicable
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Exact commands, smallest input that triggers the bug.
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+      description: Include the full error message, exit code and any panic output.
+    validations:
+      required: true
+
+  - type: textarea
+    id: input
+    attributes:
+      label: Input and output details
+      description: |
+        For codec bugs, include the input size and, if possible, a minimal
+        reproducer or its SHA-256. Do not attach sensitive files.
+        For compatibility bugs, include the python-chess version.
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues and did not find a duplicate.
+          required: true
+        - label: This is not a security vulnerability (those go through SECURITY.md).
+          required: true
+        - label: I can reproduce this with the latest commit on `master`.
+          required: false

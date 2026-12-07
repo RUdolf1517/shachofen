@@ -1,6 +1,7 @@
-> **Archived reference implementation (v0).**
+> **Archived reference implementation (generation 0, format v0).**
 > This Python code is frozen. It is kept as the compatibility oracle for the
-> Rust rewrite described in [`../docs/roadmap.md`](../docs/roadmap.md).
+> Rust rewrite described in [`../docs/roadmap.md`](../docs/roadmap.md) and is
+> pinned to `python-chess==2.0.0` so fixtures stay reproducible.
 > Run the commands below from this `legacy/` directory.
 
 # 🔑 Chess Encryption
@@ -13,7 +14,7 @@ This is a library so you will need to import functions from `decode.py` and `enc
 
 ## CLI Usage
 
-While primarily a library, you may also use this as a CLI for convenience. (If you only intend to use the library, you can safely delete `cli.py`). First, install the required dependency: `pip install -r requirements.txt`
+While primarily a library, you may also use this as a CLI for convenience. (If you only intend to use the library, you can safely delete `cli.py`). First, install the required dependency: `pip install -r requirements.txt` (the reference environment uses `python-chess==2.0.0`).
 
 You can now use the CLI to encrypt and decrypt files:
 - Encrypt a file

@@ -14,7 +14,7 @@ back losslessly.
 
 | Generation | Implementation | Format(s) | Release line |
 |-----------:|----------------|-----------|--------------|
-| 0 | Python reference in [`legacy/`](legacy) | v0 | tag `legacy-v0` |
+| 0 | Python reference in [`legacy/`](legacy) | v0 | tag `legacy-v0` (M0) |
 | 1 | Rust rewrite (planned) | v0 | `1.x.y` |
 | 2 | Rust + encrypted format (planned) | v0 and v2 | `2.x.y` |
 
@@ -58,10 +58,12 @@ See [`legacy/README.md`](legacy/README.md) for the original notes.
 |----------|----------|
 | [docs/README.md](docs/README.md) | Documentation index |
 | [docs/roadmap.md](docs/roadmap.md) | Rust rewrite plan, milestones and the v2 encrypted format design |
-| [docs/format-v0.md](docs/format-v0.md) | Bit-format specification |
+| [docs/v1-criteria.md](docs/v1-criteria.md) | Release gate for the Rust `1.0.0` implementation of format v0 |
+| [docs/format-v0.md](docs/format-v0.md) | Bit-format specification and test vectors |
 | [docs/architecture.md](docs/architecture.md) | Python implementation audit and baseline |
 | [SECURITY.md](SECURITY.md) | Security policy and vulnerability reporting |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Contribution and compatibility rules |
+| [CHANGELOG.md](CHANGELOG.md) | Release history |
 
 ## Security
 
@@ -77,10 +79,12 @@ not in a public issue.
 ## Repository layout
 
 ```
-docs/            design, format spec, roadmap and v2 security design
+docs/            design, format spec, roadmap, v1 criteria and v2 design
 legacy/          frozen Python implementation and sample payloads
+.github/         issue and pull-request templates
 SECURITY.md      security policy and private vulnerability reporting
 CONTRIBUTING.md  compatibility rules and contribution workflow
+CHANGELOG.md     release history
 ```
 
 ## License

@@ -1,0 +1,72 @@
+name: Feature or format proposal
+description: Propose a feature, a CLI change or a format change
+title: "proposal: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For a **format or bitstream change**, read
+        [CONTRIBUTING.md §1](https://github.com/RUdolf1517/shachofen/blob/master/CONTRIBUTING.md#1-before-you-write-code)
+        and
+        [docs/format-v0.md](https://github.com/RUdolf1517/shachofen/blob/master/docs/format-v0.md)
+        first. Code written before the contract is agreed is usually thrown
+        away.
+
+        Format v0 is frozen. A change to the bitstream requires a new format
+        version (v2 or later), not a patch to v0.
+
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind of proposal
+      options:
+        - CLI / UX
+        - performance
+        - documentation
+        - format v0 (bug-compatible change only)
+        - format v2 / encryption
+        - testing / CI
+        - other
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is missing or painful today? Who is affected?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: Describe the behaviour you want, including CLI syntax if relevant.
+    validations:
+      required: true
+
+  - type: textarea
+    id: compatibility
+    attributes:
+      label: Compatibility impact
+      description: |
+        Does this change format v0 output, game splitting, move ordering or
+        existing CLI behaviour? If yes, it is a breaking change and needs a
+        format version or a MAJOR release.
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I read the relevant part of the roadmap and the format spec.
+          required: true
+        - label: I understand that v0 is frozen and cannot change silently.
+          required: true

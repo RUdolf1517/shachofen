@@ -492,6 +492,10 @@ reaches parity, because v2 builds on the streaming and rules infrastructure.
 
 ## 12. Definition of done
 
+The authoritative, testable release gate is
+[`docs/v1-criteria.md`](v1-criteria.md). The list below is a summary; if the two
+disagree, `v1-criteria.md` wins.
+
 - [ ] C1–C6 pass in CI on Linux, macOS and Windows.
 - [ ] Differential harness green on the full fixture corpus and ≥ 10,000 random
       inputs.

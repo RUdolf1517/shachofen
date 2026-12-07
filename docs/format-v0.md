@@ -192,8 +192,8 @@ either reproduce or deliberately document as a divergence.
 
 ## 7. Compatibility criteria
 
-A Rust implementation is v0-compatible if and only if, for every byte string
-`x`:
+A Rust implementation is v0-compatible if and only if all of the following hold
+for the fixture corpus and for every byte string `x`:
 
 1. `rust_decode(rust_encode(x)) == x`
 2. `python_decode(rust_encode(x)) == x`
@@ -201,5 +201,64 @@ A Rust implementation is v0-compatible if and only if, for every byte string
 4. `rust_encode(x)` and `python_encode(x)` contain the same number of games, and
    each game contains the same sequence of moves.
 
+Operational criteria, checked through the CLI:
+
+5. Malformed input produces a non-zero exit code and a human-readable error;
+   there are no panics and no partial output files.
+6. Empty input (0 bytes) and large inputs (≥ 100 MiB) behave correctly.
+
 Textual PGN equality is explicitly **not** required: different PGN writers
 produce different headers, comments, move numbers and SAN formatting.
+
+---
+
+## Appendix A — Test vectors (v0, python-chess 2.0.0)
+
+These vectors were produced by the frozen Python reference in `legacy/` with
+`python-chess==2.0.0`. They are regression anchors for the Rust port.
+
+**Normative part:** the input bytes and the move sequences. A compatible
+encoder must produce the same number of games and the same move sequence for
+each game. The PGN SHA-256 values cover the exact Python output, including
+default headers, and are **not** a requirement for the Rust writer.
+
+| Input (hex) | Games | Moves | Move sequences (UCI) | PGN bytes | PGN SHA-256 | Decoded SHA-256 |
+|-------------|------:|------:|----------------------|----------:|-------------|-----------------|
+| *(empty)* | 1 | 0 | *(no moves)* | 94 | `e41757e80a9525859a1d0b85a486678ea6c7ee1579fc71424f54f3ab873f7f1c` | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| `00` | 1 | 2 | `a2a3 a7a5` | 103 | `05dbdc42e48bef7267056d490e12858149ba47e2bbce60a3697cb969092a5cf6` | `6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d` |
+| `ff` | 1 | 2 | `g1h3 g7g6` | 104 | `4f709f75f80f6dea98facc024f99bbd5002028fc8ec6781d4be46557bb3b5984` | `a8100ae6aa1940d0b663bb31cd466142ebbdbd5187131b92d93818987832eb89` |
+| `a5` | 1 | 2 | `e2e3 b8c6` | 104 | `13e1348c5dd05005d19538da0917af97a3d5375472090d498ddf8b0df02f2a4b` | `6922e93e3827642ce4b883c756b31abf80036649d3614bf5fcb3adda43b8ea32` |
+| `00ff` | 1 | 4 | `a2a3 a7a5 g2g3 g7g5` | 112 | `93a311747aa3b648edcf963aa816a63f1e70fae0e4ff721d5a6629d13ecdc65b` | `06eb7d6a69ee19e5fbdf749018d3d2abfa04bcbd1365db312eb86dc7169389b8` |
+
+Notes:
+
+- The empty input is the Q1 case: one game with zero moves (`*`), and decoding
+  it produces an empty file.
+- The `a5` vector is the worked example from §5: `1010 0101` → `e2e3 b8c6`.
+- The decoded SHA-256 of each vector equals the SHA-256 of the input bytes.
+
+To regenerate the vectors, run the library directly (the CLI writes PGN with the
+platform default newline, so use the library to get the hashes above):
+
+```sh
+cd legacy
+python3 -m venv ../.venv
+../.venv/bin/pip install 'chess==2.0.0'
+../.venv/bin/python - <<'PY'
+import hashlib, pathlib, tempfile
+from encode import encode
+from decode import decode
+
+for hex_input in ["", "00", "ff", "a5", "00ff"]:
+    data = bytes.fromhex(hex_input)
+    with tempfile.TemporaryDirectory() as d:
+        src = pathlib.Path(d, "in.bin")
+        dst = pathlib.Path(d, "out.bin")
+        src.write_bytes(data)
+        text = encode(str(src))
+        decode(text, str(dst))
+        assert dst.read_bytes() == data
+        print(hex_input or "(empty)", len(text.encode()),
+              hashlib.sha256(text.encode()).hexdigest())
+PY
+```
