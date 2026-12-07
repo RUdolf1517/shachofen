@@ -1,0 +1,205 @@
+# Format v0 — normative specification
+
+This document describes the on-the-wire format produced by the original Python
+implementation in [`legacy/`](../legacy). It is the **compatibility contract**
+for the Rust rewrite: a Rust encoder must produce PGN whose move sequences are
+identical to the Python encoder, and a Rust decoder must turn any such PGN back
+into the exact original bytes.
+
+The format is a **steganographic encoding**, not encryption. There is no key,
+no authentication and no integrity check.
+
+- Reference implementation: `legacy/encode.py`, `legacy/decode.py`, `legacy/util.py`
+- Reference chess library: `python-chess` 2.0.0
+- Container: ordinary PGN, one or more standard chess games
+- Payload alphabet: arbitrary bytes
+- Expansion factor: roughly **13–14×** for real data (measured), up to ~21× for tiny inputs due to PGN headers
+
+---
+
+## 1. Bit stream
+
+The input file is a sequence of bytes. It is consumed as a sequence of bits in
+**most-significant-bit-first** order:
+
+```
+byte 0xB5 = 1011 0101  ->  bits: 1,0,1,1,0,1,0,1
+```
+
+The stream has exactly `8 × file_size` bits. There is no header, no length
+field, no magic number and no checksum.
+
+---
+
+## 2. Move alphabet
+
+At every ply the encoder enumerates the legal moves of the current position and
+sorts them by their **UCI string in ascending ASCII (lexicographic) order**.
+
+For a position with `L` legal moves, the number of bits carried by one move is:
+
+```
+k = floor(log2(L))
+```
+
+Consequently a move encodes an integer in `[0, 2^k)`, written as exactly `k`
+bits, most-significant bit first. Only the first `2^k` moves of the sorted list
+are reachable; the remaining `L - 2^k` moves are never selected.
+
+Examples:
+
+| `L` | `k` | usable moves | bits per move |
+|----:|----:|-------------:|--------------:|
+| 20  | 4   | 16           | 4             |
+| 30  | 4   | 16           | 4             |
+| 31  | 4   | 16           | 4             |
+| 32  | 5   | 32           | 5             |
+| 218 | 7   | 128          | 7             |
+
+`L ≤ 218` for standard chess, so `k ≤ 7`. This bound is relied upon by the
+look-ahead in the reference encoder.
+
+UCI ordering is raw string ordering, which for square names equals
+file-then-rank order (`a1 < a2 < … < a8 < b1 < … < h8`). Promotion suffixes
+sort as ASCII: `b < n < q < r` (e.g. `e7e8b < e7e8n < e7e8q < e7e8r`).
+Castling is written in standard UCI as king-from → king-to (`e1g1`, `e1c1`,
+`e8g8`, `e8c8`).
+
+---
+
+## 3. Encoding algorithm
+
+```
+bits   := msb_first_bits(file_bytes)
+i      := 0
+board  := initial_position
+games  := []
+
+while true:
+    moves := sort_by_uci(legal_moves(board))
+    L     := len(moves)
+    k     := min(floor(log2(L)), len(bits) - i)
+
+    # Quirk Q1: when k == 0 no move is emitted at all.
+    if k > 0:
+        idx := integer_value(bits[i .. i+k])      # MSB-first
+        board.push(moves[idx])
+        i += k
+    # when k == 0, i does not advance and no move is played
+
+    if L_after(board) <= 1
+       or is_insufficient_material(board)
+       or can_claim_draw(board)
+       or i >= len(bits):
+        games.append(to_pgn(board.history))
+        board := initial_position
+
+    if i >= len(bits):
+        break
+
+output := join(games, "\n\n")
+```
+
+Notes:
+
+- `L_after(board)` is the legal-move count **after** the pushed move.
+- `can_claim_draw` is python-chess's predicate: **fifty-move rule or threefold
+  repetition**. It does *not* include insufficient material; that is a separate
+  check in the condition above.
+- The game-ending test runs after the move, so a game may end because the
+  opponent has zero or one legal move (checkmate, stalemate, or a forced move),
+  because of insufficient material, because of a claimable draw, or because the
+  payload is exhausted.
+- The board is reset for every game. Games are independent apart from the
+  shared bit stream.
+- The final chunk is truncated to the number of remaining bits. Therefore the
+  encoded stream always ends exactly on a byte boundary.
+- An empty input file yields one PGN game with zero moves (`*`). See Q1.
+
+---
+
+## 4. Decoding algorithm
+
+```
+games   := parse_pgn(pgn_text)
+out     := []            # bits
+for gi, game in enumerate(games):
+    board := initial_position
+    moves := mainline(game)
+    for mi, move in enumerate(moves):
+        legal := sort_by_uci(legal_moves(board))
+        L     := len(legal)
+        idx   := index_of(move, legal)
+
+        if gi == last_game and mi == last_move:
+            k := min(floor(log2(L)), 8 - (len(out) mod 8))
+        else:
+            k := floor(log2(L))
+
+        out.append(msb_bits(idx, k))     # zero-padded to k
+        board.push(move)
+
+write_bytes(out, msb_first, truncate_partial_byte)
+```
+
+Notes:
+
+- The special case for the last move of the last game reconstructs the
+  truncated final chunk. Without it, the trailing padding bits would be
+  interpreted as data.
+- Decoding does not validate that the PGN is well-formed beyond what the PGN
+  parser does, and does not verify that the moves are legal. Illegal moves are
+  an error.
+- Any leftover bits shorter than one byte at the very end are discarded.
+- The decoder never consults the encoder's terminal predicate; game boundaries
+  are taken from the PGN itself.
+
+---
+
+## 5. Worked example
+
+For a 1-byte file `0xA5 = 1010 0101`:
+
+1. Start position, `L = 20`, `k = min(4, 8) = 4`.
+2. Chunk `1010` = 10 → sorted move #10 (0-based) is played.
+3. `k = min(4, 4) = 4`; chunk `0101` = 5 → sorted move #5 is played.
+4. Payload exhausted → emit the game, stop.
+
+The decoder replays the two moves, computes `k = 4` for the first and
+`k = min(4, 8 - 4) = 4` for the last, and recovers `1010 0101 = 0xA5`.
+
+---
+
+## 6. Quirks and latent bugs in v0
+
+These are behaviours of the reference implementation that the Rust port must
+either reproduce or deliberately document as a divergence.
+
+| ID | Behaviour | Reachable from encoder? | Rust decision |
+|----|-----------|------------------------|---------------|
+| Q1 | `to_binary_string(0, 0)` returns `"0"`, so when `k == 0` the move table is empty and **no move is played**; an empty file produces an empty game. | Yes (empty input; `k == 0` otherwise implies EOF) | Reproduce exactly. |
+| Q2 | Decoder builds `bin(index)[2:]`, which is `"0"` for index 0, then pads to `k`; for `k == 0` it emits **one** spurious bit. | No (encoder never encodes a move from a one-legal-move position) | Reproduce in strict v0 mode for byte-identical output on arbitrary PGN. |
+| Q3 | Encoder holds the whole input file and all PGN games in memory. | Yes | Do **not** reproduce; stream in Rust. |
+| Q4 | Decoder loads all games before writing. | Yes | Do **not** reproduce; stream game-by-game. |
+| Q5 | No length/checksum: a corrupted or unrelated PGN silently decodes to garbage. | Yes | Keep v0 behaviour; add a v2 container later. |
+| Q6 | `int(log2(L))` uses floating point. | Yes | Use integer `floor(log2)`; `L ≤ 218` makes this exact. |
+| Q7 | Encoder looks ahead at most 2 bytes (`k + offset ≤ 14`). | Yes | Keep an equivalent bounded bit window, with a debug assertion. |
+| Q8 | Game splitting depends on python-chess's exact `is_insufficient_material` and `can_claim_draw` semantics. | Yes | Must be parity-tested against python-chess. |
+| Q9 | PGN text is python-chess's default output (headers, SAN, formatting). | Yes | PGN text need **not** be byte-identical; move sequences must be. |
+| Q10 | Decoder does not verify that the number of games matches the payload. Extra games produce extra bits. | Yes | Keep v0 behaviour; optionally warn. |
+
+---
+
+## 7. Compatibility criteria
+
+A Rust implementation is v0-compatible if and only if, for every byte string
+`x`:
+
+1. `rust_decode(rust_encode(x)) == x`
+2. `python_decode(rust_encode(x)) == x`
+3. `rust_decode(python_encode(x)) == x`
+4. `rust_encode(x)` and `python_encode(x)` contain the same number of games, and
+   each game contains the same sequence of moves.
+
+Textual PGN equality is explicitly **not** required: different PGN writers
+produce different headers, comments, move numbers and SAN formatting.
