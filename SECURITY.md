@@ -6,7 +6,7 @@ the software is free of vulnerabilities, and it does not replace the format
 specification and design documents linked below.
 
 > **Important:** format v0 — the current Python reference in [`legacy/`](legacy)
-> and the planned v1 Rust implementation — is a steganographic **encoding**, not
+> and the planned 1.x Rust implementation — is a steganographic **encoding**, not
 > encryption. It has no key, no confidentiality and no integrity protection.
 > "Anyone who knows the scheme can decode a v0 PGN" is a documented property,
 > not a vulnerability. Authenticated encryption is planned only for format v2;
@@ -54,7 +54,7 @@ to the investigation; a minimal, non-sensitive reproducer is preferred.
 Reports about any default or opt-in Shachofen feature are welcome. This includes
 the current Python tool, the planned Rust implementation, and the v2 format.
 
-### v0 / v1 (encoding only)
+### Format v0 / 1.x (encoding only)
 
 Security-relevant examples:
 
@@ -142,8 +142,8 @@ coordinated disclosure.
 
 - [Format v0 specification](docs/format-v0.md) — the current bit format and
   its known quirks.
-- [Rust rewrite roadmap](docs/roadmap.md) — v1 plan and the v2 security design
-  (AEAD, header, arithmetic coding, erasure coding).
+- [Rust rewrite roadmap](docs/roadmap.md) — the 1.x plan and the v2 security
+  design (AEAD, header, arithmetic coding, erasure coding).
 - [Contributing](CONTRIBUTING.md) — development, testing and review rules.
 - [Current architecture audit](docs/architecture.md) — what v0 does and does
   not protect.

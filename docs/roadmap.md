@@ -238,7 +238,7 @@ branch merged into `master` after its acceptance criteria pass.
 
 ### M0 — Freeze the reference (0.5 day)
 
-- [ ] Tag the Python state (e.g. `v0-python`) before deleting anything else.
+- [ ] Tag the Python state `legacy-v0` before deleting anything else.
 - [ ] Pin the oracle dependency: create `tools/requirements-oracle.txt` with
       `chess==2.0.0`.
 - [ ] Add `tools/oracle.py` with `encode`, `decode` and `compare` subcommands.
@@ -485,8 +485,8 @@ Total: **≈ 4–5 weeks**. The critical path is M3 (rules parity); everything e
 is mechanical once the rules adapter is trusted.
 
 Format v2 is a **separate project after 1.0**; its own milestones and estimates
-are in [§13.10](#1310-v2-milestones). Do not start v2 before v1 reaches parity,
-because v2 builds on the streaming and rules infrastructure.
+are in [§13.10](#1310-v2-milestones). Do not start format v2 before the 1.x line
+reaches parity, because v2 builds on the streaming and rules infrastructure.
 
 ---
 
@@ -744,8 +744,8 @@ length is stored in the chunk header.
   corruption.
 - A corrupted game invalidates its chunk only. The rest of the file remains
   decodable.
-- The v2 wire format is frozen only after V2-M3 (arithmetic coding). V2-M1 and
-  V2-M2 use an internal draft version and are not released.
+- The v2 wire format is frozen at **2.0.0** (after V2-M5). V2-M1…V2-M4 use an
+  internal draft version and are not released.
 
 ### 13.7 Arithmetic coding
 
@@ -815,13 +815,14 @@ shachofen inspect --format v2 output.pgn
 
 Rules:
 
-- `--format v0 | v2 | auto`; v0 remains the default in 1.x, v2 is opt-in.
+- `--format v0 | v2 | auto`; v0 remains the default in 1.x and 2.x, v2 is
+  opt-in.
 - Passphrases are read from the TTY, `--passphrase-file` or a documented
   environment variable — never from `--passphrase <value>`.
 - `inspect` shows header fields, the chunk table and CRC/presence status; AEAD
   authentication requires the key and is reported only when one is supplied.
   It never prints plaintext.
-- Exit codes extend the v1 table: `5` authentication failure, `6` unrecoverable
+- Exit codes extend the 1.x table: `5` authentication failure, `6` unrecoverable
   corruption, `7` missing/invalid key.
 - The core API gains `encode_v2`/`decode_v2` or a `Format` enum; v0 functions
   keep their signatures.
@@ -860,7 +861,7 @@ Total: **≈ 4–6 weeks** plus the external review. The format must not ship as
 ### 13.12 Compatibility and migration
 
 - v0 decode is supported forever and remains covered by CI.
-- v2 encode is opt-in (`--format v2`); v0 remains the default in 1.x.
+- v2 encode is opt-in (`--format v2`); v0 remains the default in 1.x and 2.x.
 - v2 decode is selected by the `[Shachofen "2"]` PGN tag (a hint) or by an
   explicit `--format v2`; the authenticated header then confirms the version.
   If the tag is missing or tampered, auto-detection fails closed rather than
@@ -880,3 +881,151 @@ Total: **≈ 4–6 weeks** plus the external review. The format must not ship as
   malicious editor who rewrites the whole file.
 - v2 is not a replacement for a general-purpose encrypted archive; it is a
   chess-PGN carrier with authenticated encryption.
+
+---
+
+## 14. Versioning and release policy
+
+> There are **two independent version axes**: the wire format and the tool
+> release. Do not mix them. The project also uses generation labels informally,
+> but they are never a substitute for either axis.
+
+### 14.1 Terms
+
+| Term | Values | Meaning |
+|------|--------|---------|
+| **Format version** | `v0`, `v2`, `v3`, … | the bitstream / container format; a single integer |
+| **Release version** | `0.x.y`, `1.x.y`, `2.x.y` | SemVer of the binary, CLI and library API |
+| **Generation** (informal) | gen 0, gen 1, gen 2 | documentation shorthand only |
+
+Mapping:
+
+| Generation | Implementation | Format(s) | Release line |
+|-----------:|----------------|-----------|--------------|
+| 0 | Python reference in `legacy/` | v0 | tag `legacy-v0` (no SemVer) |
+| 1 | Rust rewrite | v0 | `1.x.y` |
+| 2 | Rust + encrypted format | v0 and v2 | `2.x.y` |
+
+**There is no format v1.** The Rust rewrite is a new *implementation* of format
+v0; it does not change the bitstream, so it does not get a format version. The
+next format after v0 is v2, which keeps the format number aligned with the
+generation that introduces it. "v1" in prose always means the first Rust
+generation, never a wire format.
+
+### 14.2 Format version rules
+
+- Format versions are integers, assigned only when the wire format changes.
+  There is no `format v2.1`; a change to v2 becomes `format v3`.
+- **v0 is frozen** at the `legacy-v0` tag. It is decoded forever and is never
+  modified. A bug fix that changes v0 output requires a new format, not a patch.
+- **v2 is frozen at release `2.0.0`** (after milestone V2-M5). Before that,
+  V2-M1…V2-M4 use an internal draft version and are not released.
+- A tool release may support several formats; the support matrix is in §14.5.
+- `--format v0 | v2 | auto` selects the format. `auto` uses the
+  `[Shachofen "2"]` PGN tag as a hint and confirms it with the authenticated
+  header. Unknown or unsupported formats are a hard error; the decoder never
+  guesses and never silently downgrades.
+- The v2 header stores the format version. v0 has no header; a PGN without the
+  v2 marker is treated as v0.
+
+### 14.3 Release version rules (SemVer)
+
+**MAJOR** — breaking change:
+
+- changing the v0 bitstream, move ordering, game-splitting predicate or
+  last-move rule;
+- changing the default encode format;
+- removing a CLI flag or changing its meaning, exit codes or stdio behaviour;
+- changing library API signatures or semantics;
+- introducing a new format generation (even if it is opt-in), because it adds a
+  new compatibility surface and new dependencies;
+- changing a failure mode from fail-closed to fail-open.
+
+**MINOR** — backward-compatible:
+
+- new CLI flags or library functions;
+- performance improvements;
+- new diagnostics, `inspect` fields or documentation;
+- dependency upgrades that do not change output;
+- an MSRV increase (announced; see §14.6).
+
+**PATCH** — fixes only:
+
+- bug fixes that do not intentionally change valid output;
+- security fixes;
+- documentation and metadata fixes.
+
+Pre-1.0 (`0.x.y`) is the Rust preview line: format v0 only, no stability
+promise, and breaking changes may happen in any `0.x` release. `1.0.0` is the
+first stable Rust release and supports format v0 only. `2.0.0` adds format v2
+as an opt-in format; v0 remains the default and remains fully supported.
+`3.0.0` is reserved for format v3 or another breaking change.
+
+A new format generation is deliberately a **MAJOR** release even when it is
+opt-in. This keeps the tool major version and the format generation aligned and
+makes the support boundary obvious to users.
+
+### 14.4 Release order, tags and artifacts
+
+1. Tag `legacy-v0` — freeze the Python reference and its fixtures.
+2. `1.0.0-rc.N` → `1.0.0` — stable Rust, format v0 only.
+3. `2.0.0-rc.N` → `2.0.0` — format v2 opt-in, v2 wire format frozen.
+4. `3.0.0` — future format v3 or breaking change.
+
+Rules:
+
+- Git tags are `vX.Y.Z` (for example `v1.0.0`, `v2.0.0-rc.1`) and are signed.
+- `--version` prints the tool version, the supported formats and the git commit.
+- `CHANGELOG.md` follows *Keep a Changelog*; every release has notes and
+  checksums for the binaries.
+- The tool version is **not** embedded in the PGN. Only the format version is
+  authoritative. A PGN tag may carry a tool hint, but it is never trusted.
+
+### 14.5 Compatibility matrix
+
+| Tool | format v0 | format v2 |
+|------|:---------:|:---------:|
+| Python 0.x (`legacy/`) | encode + decode | not supported |
+| Rust 1.x | encode + decode | not supported; detects the marker and refuses |
+| Rust 2.x | encode + decode | encode + decode |
+
+Rules:
+
+- A v0 PGN produced by any v0-capable tool decodes in any other v0-capable tool
+  (C1–C4 in §2).
+- Rust 1.x detects the `[Shachofen "2"]` marker and refuses a v2 PGN. If the
+  marker is stripped, a v2 PGN is indistinguishable from v0 and may decode to
+  garbage; this is documented, not a supported path.
+- Python 0.x has no v2 awareness at all. Feeding it a v2 PGN makes it attempt a
+  v0 decode and produce garbage. This is a documented limitation; do not do it.
+- Rust 2.x decodes both formats. `--format v2` on a v0 PGN is an error, not a
+  fallback.
+- v0 remains the default encode format. v2 requires an explicit `--format v2`
+  and a key; it is never selected implicitly for encoding.
+
+### 14.6 Deprecation and support
+
+- CLI flags are deprecated in a MINOR release with a warning and removed in the
+  next MAJOR. They are never removed silently.
+- Format v0 **decode is never removed**, regardless of the tool version.
+- The Python reference is frozen. It receives no new features; a critical
+  security fix is applied only if it does not change v0 output, otherwise the
+  limitation is documented and the fix lands in Rust.
+- MSRV may increase in a MINOR release. It is pinned in `rust-toolchain.toml`
+  and announced in the changelog; it is not treated as a breaking change.
+- Security support follows [`SECURITY.md`](../SECURITY.md): the latest release
+  and `master`.
+- Dependency security patches ship in PATCH releases; major dependency upgrades
+  ship in MINOR or MAJOR releases with a compatibility test run.
+
+### 14.7 Release checklist
+
+- [ ] `Cargo.toml` version bumped; `Cargo.lock` committed.
+- [ ] `CHANGELOG.md` entry written.
+- [ ] `--version` reports the correct tool version and format list.
+- [ ] v0 compatibility suite passes (C1–C6).
+- [ ] v2 suite passes, if this is a 2.x release.
+- [ ] `docs/README.md` status and this roadmap are updated.
+- [ ] `SECURITY.md` supported versions are updated.
+- [ ] Tag is signed; release notes and binary checksums are published.
+- [ ] Upgrade and downgrade behaviour is tested against the previous release.
