@@ -1,10 +1,25 @@
+# Python (legacy)
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Rust
+/target/
+**/*.rs.bk
+*.pdb
+
+# Generated payloads and local scratch files
+output.pgn
+*.decoded
+*.recovered
+
+# Local tooling
 cloud.py
 main.py
 test.py
 index.json
-output.pgn
 config.json
 temp
 public
 media
-__pycache__

@@ -1,3 +1,8 @@
+> **Archived reference implementation (v0).**
+> This Python code is frozen. It is kept as the compatibility oracle for the
+> Rust rewrite described in [`../docs/roadmap.md`](../docs/roadmap.md).
+> Run the commands below from this `legacy/` directory.
+
 # 🔑 Chess Encryption
 
 Encrypt files into large sets of Chess games stored in PGN format.<br>
