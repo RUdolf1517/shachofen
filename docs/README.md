@@ -35,7 +35,7 @@ the **format version** (`v0`, `v2`, …) is independent of the **release line**
 
 - **Generation 0 — Python, format v0:** frozen, archived in
   [`legacy/`](../legacy), used as the compatibility oracle. There is no SemVer
-  release line; it will be tagged `legacy-v0` in roadmap milestone M0.
+  release line; it is tagged `legacy-v0`.
 - **1.x (Rust, format v0):** planned. No Rust code exists yet; the roadmap is
   the source of truth for the rewrite and
   [v1-criteria.md](v1-criteria.md) defines when it is done.

@@ -14,7 +14,7 @@ back losslessly.
 
 | Generation | Implementation | Format(s) | Release line |
 |-----------:|----------------|-----------|--------------|
-| 0 | Python reference in [`legacy/`](legacy) | v0 | tag `legacy-v0` (M0) |
+| 0 | Python reference in [`legacy/`](legacy) | v0 | tag `legacy-v0` |
 | 1 | Rust rewrite (planned) | v0 | `1.x.y` |
 | 2 | Rust + encrypted format (planned) | v0 and v2 | `2.x.y` |
 

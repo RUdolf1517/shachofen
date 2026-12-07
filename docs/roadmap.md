@@ -238,7 +238,7 @@ branch merged into `master` after its acceptance criteria pass.
 
 ### M0 — Freeze the reference (0.5 day)
 
-- [ ] Tag the Python state `legacy-v0` before deleting anything else.
+- [x] Tag the Python state `legacy-v0` before deleting anything else.
 - [ ] Pin the oracle dependency: create `tools/requirements-oracle.txt` with
       `chess==2.0.0`.
 - [ ] Add `tools/oracle.py` with `encode`, `decode` and `compare` subcommands.

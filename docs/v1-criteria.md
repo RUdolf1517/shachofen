@@ -232,7 +232,7 @@ is roughly a 55× encode and 170× decode improvement.
 - [ ] `CHANGELOG.md` has a `1.0.0` entry.
 - [ ] Signed git tag `v1.0.0`.
 - [ ] Prebuilt binaries and SHA-256 checksums for Linux, macOS and Windows.
-- [ ] `legacy-v0` tag points at the frozen Python reference.
+- [x] `legacy-v0` tag points at the frozen Python reference.
 - [ ] `--version` matches the tag and reports format v0.
 - [ ] Upgrade/downgrade test against the previous release (or the last RC).
 - [ ] No open P0/P1 bugs; no known data-corruption or compatibility bug.
