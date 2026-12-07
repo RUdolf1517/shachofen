@@ -484,6 +484,10 @@ compares hashes.
 Total: **≈ 4–5 weeks**. The critical path is M3 (rules parity); everything else
 is mechanical once the rules adapter is trusted.
 
+Format v2 is a **separate project after 1.0**; its own milestones and estimates
+are in [§13.10](#1310-v2-milestones). Do not start v2 before v1 reaches parity,
+because v2 builds on the streaming and rules infrastructure.
+
 ---
 
 ## 12. Definition of done
@@ -502,16 +506,377 @@ is mechanical once the rules adapter is trusted.
 
 ---
 
-## 13. After 1.0 — format v2 (separate project)
+## 13. Format v2 — encrypted, authenticated, error-corrected (post-1.0)
 
-v0 has no integrity check, no length field and no versioning. A future v2
-container could add:
+> **Status:** design only. v2 is a separate major format. It must be opt-in,
+> must never change the behaviour of `--format v0`, and must not be advertised
+> as stable before its specification, test vectors and an external crypto
+> review exist.
 
-- magic + version header (`SCHF`, `u16` version);
-- original length (`u64`) and CRC32C/xxHash of the payload;
-- chunked games with per-chunk checksums, enabling random access and repair;
-- explicit end-of-payload marker instead of the last-move truncation rule;
-- optional compression before encoding;
-- `decode` auto-detection of v0 vs v2.
+v0 is a steganographic encoding with **no confidentiality and no integrity**.
+v2 adds both, plus a real container header, better capacity and per-chunk error
+recovery. The four pillars are:
 
-v2 must be opt-in and must never change the behaviour of `--format v0`.
+1. **AEAD encryption** — ChaCha20-Poly1305 or AES-256-GCM over the payload.
+2. **Container header** — magic, version, original length, CRC.
+3. **Arithmetic coding** — use the full `log2(L)` bits per move instead of
+   `floor(log2(L))`.
+4. **Chunked error correction** — per-chunk integrity plus Reed–Solomon
+   erasure recovery.
+
+### 13.1 Goals and non-goals
+
+**Goals**
+
+- Confidentiality: without the key, the payload cannot be recovered.
+- Integrity and authenticity: any modification, reordering, truncation or
+  chunk deletion is detected.
+- Accidental-corruption detection even in unencrypted mode.
+- A versioned, self-describing container that can evolve.
+- Higher capacity than v0 for the same PGN size.
+- Recovery from a bounded number of lost/corrupted chunks.
+- Streaming encode/decode, bounded memory, random access by chunk.
+- Automatic detection of v0 vs v2 on decode; v0 support forever.
+
+**Non-goals**
+
+- Hiding that a PGN contains a payload, or hiding its approximate size.
+- Protection against a compromised endpoint, key theft, or a malicious
+  encoder.
+- Post-quantum cryptography (future work; the header leaves room for a new
+  cipher-suite ID).
+- DRM, access control, or key escrow.
+- Making v0 confidential. v0 remains decodable by anyone, by design.
+
+### 13.2 Threat model
+
+The v2 adversary:
+
+- has the PGN and knows the format;
+- may modify, reorder, duplicate, truncate or delete games;
+- may try to downgrade v2 to v0 or to a weaker cipher suite;
+- does **not** have the key or passphrase;
+- cannot break the underlying AEAD, KDF or hash primitives.
+
+v2 protects against modification, reordering, truncation, deletion and
+downgrade. It does **not** protect against:
+
+- traffic analysis (payload size, chunk count, timing);
+- a compromised machine, keylogger, memory dump or stolen key;
+- an attacker who can influence the encoder's randomness;
+- loss of the key (there is no recovery mechanism).
+
+Padding to a fixed chunk size is available as an option to reduce size
+leakage, but it is not a substitute for an anonymity system.
+
+### 13.3 Container layout
+
+All v2 metadata is carried **inside the bitstream**, not in PGN tags. PGN tags
+are hints for fast detection and random access only; they are never trusted.
+
+#### Global header (64 bytes, little-endian)
+
+| Offset | Size | Field | Notes |
+|-------:|-----:|-------|-------|
+| 0  | 4  | magic | ASCII `SCHF` |
+| 4  | 1  | version | `2` |
+| 5  | 1  | flags | bit 0 encrypted, bit 1 ECC, bit 2 compressed, bit 3 padded |
+| 6  | 1  | cipher suite | `0` none, `1` ChaCha20-Poly1305, `2` AES-256-GCM |
+| 7  | 1  | KDF | `0` none, `1` Argon2id |
+| 8  | 4  | plaintext chunk size | default 64 KiB |
+| 12 | 4  | data chunk count | excludes parity chunks |
+| 16 | 8  | original payload length | bytes |
+| 24 | 4  | ECC group size | data chunks per group, `0` = disabled |
+| 28 | 4  | ECC parity chunks per group | `0` = disabled |
+| 32 | 16 | KDF salt | random per encode |
+| 48 | 12 | base nonce | random per encode |
+| 60 | 4  | header CRC32C | computed with this field zeroed |
+
+The total number of chunks is derivable and is not stored separately:
+
+```
+total = data_chunk_count + ceil(data_chunk_count / ecc_group_size) * ecc_parity_per_group
+```
+
+(When ECC is disabled, `total = data_chunk_count`.) The last data group is
+zero-padded to the group size, so every group contributes exactly
+`ecc_parity_per_group` parity chunks.
+
+If `flags` marks the payload as compressed, v2.0 uses **zstd**; the compressed
+size of each chunk is its `plaintext length`, while the global `original payload
+length` is the uncompressed size.
+
+The global header is encoded as its **own range-coded segment** at the start of
+the bitstream, before the first chunk. It is not part of any chunk and is not
+ECC-protected: its CRC detects accidental corruption, and in encrypted mode it
+is authenticated as AAD of every chunk.
+
+#### Per-chunk header (20 bytes)
+
+Each chunk is a self-contained unit: header, ciphertext, AEAD tag (when
+encrypted), then its games. The header is authenticated as AEAD associated
+data; in unencrypted mode its own CRC detects accidental corruption.
+
+| Offset | Size | Field |
+|-------:|-----:|-------|
+| 0  | 4  | chunk index |
+| 4  | 4  | plaintext length (last chunk may be shorter) |
+| 8  | 4  | ciphertext length |
+| 12 | 4  | CRC32C of the ciphertext (equals the plaintext CRC in unencrypted mode) |
+| 16 | 4  | CRC32C of this header, computed with this field zeroed |
+
+The 16-byte AEAD tag is appended after the ciphertext, not stored in the
+header. In unencrypted mode the tag is absent and `ciphertext length` equals
+`plaintext length`.
+
+The CRC in the clear header is computed over **ciphertext**, not plaintext.
+This avoids leaking a plaintext checksum that could be used to confirm guesses
+about low-entropy content. If a plaintext checksum is needed, it belongs inside
+the AEAD-protected plaintext, never in the clear header.
+
+A chunk payload is `header || ciphertext || tag`. For ECC, the encoder pads the
+payload with zeros to the fixed RS block size before computing parity; the
+padding is implicit and is reconstructed by the decoder. It is never written to
+the PGN.
+
+The nonce is derived deterministically:
+
+```
+nonce_i = (base_nonce + i) mod 2^96
+```
+
+where `i` is the chunk index (including parity chunks). A fresh random
+`base_nonce` is generated for every encode. Reusing a key with a reused
+`base_nonce` is forbidden and must be rejected by the encoder's tests.
+
+`AAD = global_header || per_chunk_header`. This binds the version, flags, cipher
+suite, KDF parameters, chunk index, chunk count, lengths and CRCs, so
+reordering, truncation, duplication and downgrade attacks fail authentication.
+
+### 13.4 Encryption
+
+**Default: ChaCha20-Poly1305** (RFC 8439).
+
+- 256-bit key, 96-bit nonce, 128-bit tag.
+- Constant-time in portable software; no AES-NI requirement.
+- Crates: `chacha20poly1305` + `aead` (RustCrypto), never a hand-written
+  construction.
+
+**Optional: AES-256-GCM.**
+
+- Same key/nonce/tag sizes.
+- Preferable on CPUs with AES-NI / ARMv8 crypto extensions.
+- Crate: `aes-gcm`.
+- Selected by the cipher-suite ID in the header; the decoder rejects an
+  unknown or unsupported suite rather than guessing.
+
+**Key sources**
+
+1. Passphrase → **Argon2id**:
+   - 16-byte random salt stored in the header;
+   - v2.0 fixes `m = 64 MiB`, `t = 3`, `p = 1`, 32-byte output; a future KDF ID
+     can define different parameters without changing the header layout;
+   - crate: `argon2`.
+2. Raw 32-byte key from `--key-file` or `SHACHOFEN_KEY`, never from a
+   command-line argument (visible in `ps` and shell history).
+
+**Key handling**
+
+- Keys and passphrases are wrapped in `secrecy` and zeroized with `zeroize`.
+- Never log keys, derived keys, nonces or plaintext.
+- Error messages must not distinguish "wrong key" from "corrupted ciphertext"
+  more than necessary (both are authentication failures).
+- A lost key means unrecoverable data; this is documented in `--help` and the
+  README.
+
+**Pipeline**
+
+```
+plaintext
+  → optional zstd compression (before encryption)
+  → fixed-size chunks
+  → AEAD encrypt (global + chunk header as AAD)
+  → Reed–Solomon parity over encoded chunk payloads
+  → arithmetic coding into chess games
+```
+
+Compression is optional and must happen **before** encryption. The compressed
+length is stored in the chunk header.
+
+### 13.5 Header and integrity
+
+- The global header is plaintext but authenticated: it is part of the AAD of
+  every chunk.
+- `CRC32C` (Castagnoli) detects accidental corruption and protects the
+  unencrypted mode. It is computed over the ciphertext (which equals the
+  plaintext in unencrypted mode) and is **not** a security control; the AEAD tag
+  is authoritative when encryption is enabled. A plaintext checksum, if needed,
+  is stored inside the authenticated plaintext, never in the clear header.
+- The header CRC is verified before any allocation based on header lengths, and
+  lengths are sanity-checked against a configured maximum.
+- Unknown `version`, `flags`, `cipher suite` or `KDF` values are a hard error.
+- The decoder never falls back to v0 because a v2 header looks wrong; the user
+  must pass `--format v0` explicitly.
+- A PGN tag such as `[Shachofen "2"]` may be used to pick the parser quickly,
+  but the authenticated header is the source of truth.
+
+### 13.6 Chunking, streaming and random access
+
+- The payload is split into fixed-size plaintext chunks (default **64 KiB**,
+  configurable 4 KiB–1 MiB).
+- Each chunk is encoded independently: it starts from the initial position and
+  may span one or more PGN games. Every game starts from the initial position.
+- Segment boundaries are game boundaries: the global header segment and every
+  chunk start in a new game, and no game contains data from two segments. This
+  lets the decoder stop at the exact segment length and ignore the range
+  coder's final flush bits without affecting the next segment.
+- The chunk header carries the exact byte length of the chunk payload. The
+  range decoder stops once it has produced that many bytes; there is no global
+  "last game" special case and no dependency on the byte alignment of the
+  previous chunk.
+- Chunk index and count allow:
+  - ordering and gap detection;
+  - parallel decoding;
+  - resuming an interrupted decode;
+  - recovering only the damaged chunks.
+- Suggested PGN tags (hints only): `[Shachofen "2"]`, `[Chunk "i/n"]`,
+  `[Seq "j/m"]`. A missing or tampered tag causes a chunk failure, never silent
+  corruption.
+- A corrupted game invalidates its chunk only. The rest of the file remains
+  decodable.
+- The v2 wire format is frozen only after V2-M3 (arithmetic coding). V2-M1 and
+  V2-M2 use an internal draft version and are not released.
+
+### 13.7 Arithmetic coding
+
+v0 wastes up to one bit per move because it uses `floor(log2 L)` instead of
+`log2 L`. v2 replaces the fixed-width index with a **uniform range coder**:
+
+- the model is uniform over the `L` legal moves (no adaptive probabilities);
+- each move consumes an interval of width `1/L`;
+- the payload is treated as a binary fraction: the encoder emits move indices
+  with probability `1/L`, and the decoder reconstructs the same fraction. This
+  is uniform-model arithmetic coding, not a per-bit binary coder (which would
+  give no gain);
+- the expected cost is `log2(L)` bits per move, about **+0.5 bit/move** and
+  **10–15% more capacity** than v0;
+- integer-only 64-bit range coder with byte renormalization; no floating point;
+- deterministic test vectors, because encoder and decoder must agree exactly;
+- the chunk payload is a byte string whose exact length is stored in the chunk
+  header.
+
+Alternative considered: mixed-radix big-integer coding. It is optimal but
+quadratic in the chunk size and memory-heavy; rejected for streaming.
+
+v0 and v2 bitstreams are **not** compatible. The version gate is absolute.
+
+### 13.8 Error correction
+
+Corruption in a PGN usually destroys or shifts a whole game, not an isolated
+bit. Therefore v2 uses **chunk-level erasure coding**, not bit-level ECC:
+
+- group `k` data chunks with `m` parity chunks (default `k = 8`, `m = 2`,
+  i.e. 25% overhead; configurable, `m = 0` disables ECC);
+- Reed–Solomon over GF(256), systematic, via an audited crate such as
+  `reed-solomon-erasure`;
+- each chunk payload (header, ciphertext, tag) is padded to a fixed RS block
+  size before parity is computed; the original plaintext length stays in the
+  chunk header;
+- parity is computed over the **encoded chunk payload** (header, ciphertext,
+  tag), so it leaks no plaintext;
+- parity chunks are encoded as ordinary chunks with their own indices, carry a
+  CRC, and are not encrypted; their correctness is ultimately validated by
+  re-checking the AEAD tag/CRC of every recovered data chunk;
+- on decode, a chunk whose CRC or AEAD tag fails is treated as an **erasure**;
+  the group is recovered from parity, then the recovered chunk is verified
+  again;
+- if the number of erasures exceeds `m`, decoding fails with an explicit list
+  of missing/corrupt chunks. It never emits partial output silently.
+
+Small files may disable ECC automatically. Fountain codes (RaptorQ) are a
+possible future extension for very large archives, but are out of scope for
+v2.0.
+
+### 13.9 CLI and API
+
+```sh
+# Encrypt and encode (passphrase prompt on the TTY)
+shachofen encode --format v2 --ecc 2 input.bin output.pgn
+
+# Or use a raw key file
+shachofen encode --format v2 --key-file key.bin input.bin output.pgn
+
+# Decrypt and decode
+shachofen decode --key-file key.bin output.pgn recovered.bin
+
+# Inspect metadata without the key
+shachofen inspect --format v2 output.pgn
+```
+
+Rules:
+
+- `--format v0 | v2 | auto`; v0 remains the default in 1.x, v2 is opt-in.
+- Passphrases are read from the TTY, `--passphrase-file` or a documented
+  environment variable — never from `--passphrase <value>`.
+- `inspect` shows header fields, the chunk table and CRC/presence status; AEAD
+  authentication requires the key and is reported only when one is supplied.
+  It never prints plaintext.
+- Exit codes extend the v1 table: `5` authentication failure, `6` unrecoverable
+  corruption, `7` missing/invalid key.
+- The core API gains `encode_v2`/`decode_v2` or a `Format` enum; v0 functions
+  keep their signatures.
+
+### 13.10 v2 milestones
+
+| ID | Milestone | Deliverable | Estimate |
+|----|-----------|-------------|---------:|
+| V2-M0 | Spec + threat model | this section expanded into `docs/format-v2.md`, test vectors, wire-format review | 2 d |
+| V2-M1 | Container + chunking | header, CRC32C, chunk table, v2 round-trip without crypto | 3–4 d |
+| V2-M2 | AEAD + KDF | ChaCha20-Poly1305, optional AES-256-GCM, Argon2id, key handling, nonce tests | 3–4 d |
+| V2-M3 | Arithmetic coder | uniform range coder, test vectors, capacity benchmark | 3–4 d |
+| V2-M4 | Erasure coding | RS groups, parity chunks, recovery and failure tests | 3–4 d |
+| V2-M5 | Hardening + release | fuzzing, tamper tests, external crypto review, docs, release | 1–2 wk |
+
+Total: **≈ 4–6 weeks** plus the external review. The format must not ship as
+"stable" before that review.
+
+### 13.11 Security acceptance tests
+
+- Round-trip with and without encryption, with and without ECC.
+- Tamper matrix: flip a bit in a move, reorder chunks, duplicate a chunk,
+  delete a game, truncate the PGN, corrupt the header, downgrade the version,
+  swap cipher-suite IDs.
+  Every case must fail closed with the documented exit code.
+- Nonce uniqueness: encoding the same input twice must produce different
+  ciphertext and different base nonces.
+- Known-answer tests for Argon2id, ChaCha20-Poly1305, AES-256-GCM and the range
+  coder.
+- Wrong key and corrupted ciphertext produce the same class of error.
+- Fuzz targets: v2 header parser, chunk reassembler, range decoder, ECC
+  recovery.
+- `cargo deny` / `cargo audit` clean; no `unsafe` in our crates; keys zeroized.
+- No plaintext or key material in logs, error messages or `Debug` output.
+
+### 13.12 Compatibility and migration
+
+- v0 decode is supported forever and remains covered by CI.
+- v2 encode is opt-in (`--format v2`); v0 remains the default in 1.x.
+- v2 decode is selected by the `[Shachofen "2"]` PGN tag (a hint) or by an
+  explicit `--format v2`; the authenticated header then confirms the version.
+  If the tag is missing or tampered, auto-detection fails closed rather than
+  guessing.
+- A v0 PGN is never reinterpreted as v2, and vice versa.
+- The Python reference remains the v0 oracle; v2 has its own independent test
+  vectors and does not need Python for compatibility.
+- If v2 later becomes the default, `--format v0` remains the escape hatch and
+  is documented in `--help`.
+
+### 13.13 Known limitations to document
+
+- PGN size still reveals the approximate payload size unless padding is used.
+- Number of games and game lengths leak information about chunking.
+- Losing the key loses the data; there is no recovery.
+- ECC protects against a bounded number of erased chunks, not against a
+  malicious editor who rewrites the whole file.
+- v2 is not a replacement for a general-purpose encrypted archive; it is a
+  chess-PGN carrier with authenticated encryption.
