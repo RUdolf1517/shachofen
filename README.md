@@ -10,6 +10,18 @@ back losslessly.
 >
 > The Rust rewrite is planned in detail in **[`docs/roadmap.md`](docs/roadmap.md)**.
 
+### Versioning at a glance
+
+| Generation | Implementation | Format(s) | Release line |
+|-----------:|----------------|-----------|--------------|
+| 0 | Python reference in [`legacy/`](legacy) | v0 | tag `legacy-v0` |
+| 1 | Rust rewrite (planned) | v0 | `1.x.y` |
+| 2 | Rust + encrypted format (planned) | v0 and v2 | `2.x.y` |
+
+There is **no format v1**: the Rust rewrite is a new implementation of format
+v0. See [Versioning and release policy](docs/roadmap.md#14-versioning-and-release-policy)
+for the full rules.
+
 ## How it works
 
 Every legal move in a position is assigned a binary code based on its index in

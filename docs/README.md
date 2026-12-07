@@ -4,7 +4,7 @@ Project documentation for **Shachofen** (Chess Encryption).
 
 | Document | What it covers |
 |----------|----------------|
-| [roadmap.md](roadmap.md) | Detailed plan for rewriting the project in Rust: goals, architecture, milestones, testing, performance, risks, timeline, and the full format v2 design (AEAD, header, arithmetic coding, erasure coding) |
+| [roadmap.md](roadmap.md) | Detailed plan for rewriting the project in Rust: goals, architecture, milestones, testing, performance, risks, timeline, the full format v2 design (AEAD, header, arithmetic coding, erasure coding), and the versioning/release policy |
 | [format-v0.md](format-v0.md) | Normative specification of the current bit format, including quirks and the compatibility contract |
 | [architecture.md](architecture.md) | Audit of the original Python implementation, measured baseline and pain points |
 
@@ -28,8 +28,10 @@ Project documentation for **Shachofen** (Chess Encryption).
 
 - **v0 (Python):** frozen, archived in [`legacy/`](../legacy), used as the
   compatibility oracle.
-- **v1 (Rust):** planned. No Rust code exists yet; the roadmap is the source of
+- **1.x (Rust):** planned. No Rust code exists yet; the roadmap is the source of
   truth for the rewrite.
-- **v2 (encrypted):** design only. AEAD, container header, arithmetic coding
-  and erasure coding are specified in
+- **2.x / format v2 (encrypted):** design only. AEAD, container header,
+  arithmetic coding and erasure coding are specified in
   [roadmap.md §13](roadmap.md#13-format-v2--encrypted-authenticated-error-corrected-post-10).
+  The full versioning policy is in
+  [roadmap.md §14](roadmap.md#14-versioning-and-release-policy).
