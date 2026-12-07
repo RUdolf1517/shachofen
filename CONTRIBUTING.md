@@ -15,8 +15,10 @@ That rule decides most review outcomes before any style question comes up.
 For anything larger than a typo:
 
 1. Open an issue (bug report, format proposal, or design question).
-2. Read [`docs/format-v0.md`](docs/format-v0.md) — it is the compatibility
-   contract — and the relevant part of [`docs/roadmap.md`](docs/roadmap.md).
+2. Read [`docs/format-v0.md`](docs/format-v0.md) (the compatibility contract),
+   the relevant part of [`docs/roadmap.md`](docs/roadmap.md), and, for anything
+   on the path to `1.0.0`, the release gate in
+   [`docs/v1-criteria.md`](docs/v1-criteria.md).
 3. For a format or bitstream change, wait for agreement on the contract first.
    Code written before the contract is usually thrown away, because the
    contract is what reviewers check against.
@@ -93,7 +95,7 @@ compiler for the default feature set.
 | New CLI flag | docs update, parser tests, integration test |
 | New dependency | justification, licence check, `cargo deny` result, measured binary-size delta |
 | Cryptographic change | security review, known-answer tests, test vectors, no hand-written primitives |
-| Behaviour change | `README.md` / `docs/` update and a changelog entry (create `CHANGELOG.md` if needed) |
+| Behaviour change | `README.md` / `docs/` update and an entry in [`CHANGELOG.md`](CHANGELOG.md) |
 | Anything touching output writing | tests for every affected failure mode: truncation, overwrite, partial write, Windows rename |
 
 Additionally:
