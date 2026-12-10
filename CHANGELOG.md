@@ -50,5 +50,5 @@ version; see [docs/roadmap.md §14](docs/roadmap.md#14-versioning-and-release-po
 The frozen Python reference implementation, kept for compatibility testing.
 There is no SemVer release for this line; the git tag is `legacy-v0`.
 
-[Unreleased]: https://github.com/RUdolf1517/shachofen/compare/master...HEAD
+[Unreleased]: https://github.com/RUdolf1517/shachofen/compare/main...HEAD
 [legacy-v0]: https://github.com/RUdolf1517/shachofen/tree/legacy-v0/legacy

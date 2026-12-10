@@ -8,12 +8,12 @@ body:
       value: |
         Thanks for the report. **Do not use this form for security
         vulnerabilities** — follow
-        [SECURITY.md](https://github.com/RUdolf1517/shachofen/blob/master/SECURITY.md)
+        [SECURITY.md](https://github.com/RUdolf1517/shachofen/blob/main/SECURITY.md)
         instead.
 
         If the bug is a data-corruption or Python/Rust compatibility problem,
         read the priority rules in
-        [CONTRIBUTING.md §7](https://github.com/RUdolf1517/shachofen/blob/master/CONTRIBUTING.md#7-reporting-bugs)
+        [CONTRIBUTING.md §7](https://github.com/RUdolf1517/shachofen/blob/main/CONTRIBUTING.md#7-reporting-bugs)
         first: that bug class is treated as the highest priority.
 
   - type: dropdown
@@ -97,5 +97,5 @@ body:
           required: true
         - label: This is not a security vulnerability (those go through SECURITY.md).
           required: true
-        - label: I can reproduce this with the latest commit on `master`.
+        - label: I can reproduce this with the latest commit on `main`.
           required: false
