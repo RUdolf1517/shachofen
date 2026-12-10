@@ -7,9 +7,9 @@ body:
     attributes:
       value: |
         For a **format or bitstream change**, read
-        [CONTRIBUTING.md §1](https://github.com/RUdolf1517/shachofen/blob/master/CONTRIBUTING.md#1-before-you-write-code)
+        [CONTRIBUTING.md §1](https://github.com/RUdolf1517/shachofen/blob/main/CONTRIBUTING.md#1-before-you-write-code)
         and
-        [docs/format-v0.md](https://github.com/RUdolf1517/shachofen/blob/master/docs/format-v0.md)
+        [docs/format-v0.md](https://github.com/RUdolf1517/shachofen/blob/main/docs/format-v0.md)
         first. Code written before the contract is agreed is usually thrown
         away.
 

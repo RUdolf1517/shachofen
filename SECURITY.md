@@ -18,12 +18,12 @@ Security reports are investigated against:
 
 | Line | Format(s) | Status |
 |------|-----------|--------|
-| `master` | v0, v2 (when it lands) | development branch; fixes land here first |
+| `main` | v0, v2 (when it lands) | development branch; fixes land here first |
 | latest `2.x` release | v0 + v2 | supported once released |
 | latest `1.x` release | v0 | supported once released |
 | Python reference in [`legacy/`](legacy) | v0 | frozen; see below |
 
-No release exists yet, so today the only supported target is **`master`**.
+No release exists yet, so today the only supported target is **`main`**.
 Fixes are distributed through a new release on the supported line. Backports to
 older releases are not guaranteed; users should upgrade to a release containing
 the fix. The versioning and support rules are defined in

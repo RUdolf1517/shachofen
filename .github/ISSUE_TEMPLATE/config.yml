@@ -4,5 +4,5 @@ contact_links:
     url: https://github.com/RUdolf1517/shachofen/security/advisories/new
     about: Report vulnerabilities privately. Do not open a public issue.
   - name: Usage and design questions
-    url: https://github.com/RUdolf1517/shachofen/blob/master/docs/README.md
+    url: https://github.com/RUdolf1517/shachofen/blob/main/docs/README.md
     about: Start with the documentation index before opening an issue.

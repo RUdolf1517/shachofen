@@ -234,7 +234,7 @@ it accepts every PGN produced by python-chess, including games with zero moves
 ## 7. Milestones
 
 Estimates assume one developer working part-time. Each milestone is a separate
-branch merged into `master` after its acceptance criteria pass.
+branch merged into `main` after its acceptance criteria pass.
 
 ### M0 — Freeze the reference (0.5 day)
 
@@ -1018,7 +1018,7 @@ Rules:
 - MSRV may increase in a MINOR release. It is pinned in `rust-toolchain.toml`
   and announced in the changelog; it is not treated as a breaking change.
 - Security support follows [`SECURITY.md`](../SECURITY.md): the latest release
-  and `master`.
+  and `main`.
 - Dependency security patches ship in PATCH releases; major dependency upgrades
   ship in MINOR or MAJOR releases with a compatibility test run.
 

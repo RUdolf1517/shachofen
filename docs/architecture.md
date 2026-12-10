@@ -4,7 +4,7 @@ This document records how the original implementation works, what it depends
 on, and what we measured before starting the Rust rewrite. It is the factual
 basis for [`roadmap.md`](roadmap.md) and [`format-v0.md`](format-v0.md).
 
-Audited on 2026-12-07 against commit `7b84584` (branch `master`).
+Audited on 2026-12-07 against commit `7b84584` (the default branch, now `main`).
 
 ---
 
