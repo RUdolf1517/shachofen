@@ -34,3 +34,10 @@ path = "fuzz_targets/container.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "encrypted"
+path = "fuzz_targets/encrypted.rs"
+test = false
+doc = false
+bench = false

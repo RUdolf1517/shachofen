@@ -23,5 +23,6 @@ def vector(data):
     return header + seal(struct.pack("<IIII", 0, len(data), len(data), crc(data))) + data
 
 
-for payload in (b"", b"123456789", bytes(range(16))):
-    print(vector(payload).hex())
+if __name__ == "__main__":
+    for payload in (b"", b"123456789", bytes(range(16))):
+        print(vector(payload).hex())

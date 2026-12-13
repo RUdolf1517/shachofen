@@ -1,5 +1,8 @@
-# Format v2 — internal container draft 0x82
+# Format v2 — internal container drafts
 
+The plaintext profile uses 0x82. See [encrypted draft 0x83](#encrypted-draft-0x83) for M2.
+
+## Plaintext draft 0x82
 This is the V2-M0/M1 experiment from [the roadmap](roadmap.md#13-format-v2--encrypted-authenticated-error-corrected-post-10).
 It operates on binary streams before conversion to chess games. The unpublished
 `shachofen-v2` crate is deliberately absent from the CLI dependency graph.
@@ -102,3 +105,76 @@ cargo +nightly fuzz run container -- -max_total_time=30
 ```
 
 The fuzz target requires accepted streams to re-encode byte for byte.
+
+## Encrypted draft 0x83
+
+Experimental binary API in `shachofen_v2::encrypted`. Use synthetic inputs.
+No independent security review, PGN transport, password prompt, release reader,
+ECC, padding or compression is available. The profiles are disjoint and never
+retry each other. The 1.x CLI has no dependency on this crate.
+
+### Encoding
+
+Use the M1 little-endian layout and CRC32C conventions with these changes.
+
+| Global offset | Value |
+|---:|---|
+| 4 | 0x83 |
+| 5 | 1 (encrypted only) |
+| 6 | 1 for ChaCha20-Poly1305 by default, 2 for AES-256-GCM |
+| 7 | 0 for a raw 32-byte key, 1 for Argon2id |
+| 12 | max(1, ceil(L / S)) |
+| 32 | 16 zero bytes for raw keys, otherwise fresh random salt |
+| 48 | fresh random 12-byte base nonce |
+
+Password input is a nonempty byte string with no normalization or trimming.
+Argon2id v19 uses 65536 KiB, three iterations, one lane and a 32-byte result.
+The KDF is fixed by the profile. The caller must supply the matching credential
+type. Raw key readers require exactly 32 bytes including any whitespace.
+
+Each record stores the 20-byte local header, B ciphertext bytes and a detached
+16-byte tag, in that order. Both length fields equal B. Empty files have one
+record with index and lengths zero, authenticating the global header even when
+there is no plaintext. The record offset is 64 + i × (36 + S).
+
+The nonce is the low 96 bits of the little-endian base plus the unsigned
+record index, serialized little-endian. The public encoder obtains randomness
+from the operating system on every invocation and propagates generator failure.
+It has no caller-supplied nonce option. Random bases cannot guarantee disjoint
+counter ranges across files under a reused raw key. Per-key usage limits and
+per-file subkey separation remain open review items before release.
+
+### Associated data and verification
+
+For both suites, AAD is the full 64-byte global header including its checksum,
+then the first 12 bytes of the record header, then eight zero bytes.
+This draft amends roadmap §13.3 to break a dependency cycle. The ciphertext
+CRC is only available after encryption. Canonicalizing both local checksum
+fields avoids a second encryption with the same nonce. Store the real CRC32C
+of the ciphertext (excluding the tag), then compute the header CRC as in M1.
+Both checksums must match on read. The AEAD binds the ciphertext and all
+independent record fields. The independent Python vectors fix this convention.
+
+The decoder checks the canonical global header, caller limit and exact wire
+length before key derivation. It authenticates every record in an immutable
+input slice before a second decryption pass writes any output. This costs a
+full resident ciphertext image and two AEAD passes. Temporary plaintext
+buffers, owned credentials, derived key storage and the Argon2 workspace are
+zeroized on normal drop. Callers own their input and output buffers and must
+stage output for I/O failures. No guarantee covers process aborts or other
+copies. A future streaming reader needs a separate transactional destination.
+
+### Reproduction
+
+The test-only generator uses Python cryptography 44 or later with Argon2id.
+The fixtures include empty and nonempty ChaCha20-Poly1305, AES-256-GCM and a
+passphrase case. The generator uses deterministic synthetic randomness only.
+
+```sh
+python tools/v2_encrypted_vectors.py | diff - crates/shachofen-v2/tests/encrypted.hex
+cargo test --locked -p shachofen-v2
+cargo +nightly fuzz run encrypted -- -max_total_time=30
+```
+
+The fuzz target uses a public test key and checks that rejected inputs produce
+no output. Password verification is exercised separately in deterministic tests.

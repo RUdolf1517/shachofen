@@ -841,7 +841,7 @@ Rules:
 
 ### 13.10 v2 milestones
 
-See the [internal M0/M1 container draft](format-v2.md) for wire details and open review questions.
+See the [internal M0–M2 container drafts](format-v2.md) for wire details and open review questions.
 
 | ID | Milestone | Deliverable | Estimate |
 |----|-----------|-------------|---------:|

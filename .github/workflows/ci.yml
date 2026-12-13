@@ -46,7 +46,7 @@ jobs:
       - run: python -m pip install -r tools/requirements-oracle.txt
       - run: python tools/oracle.py selftest
       - run: python tools/v2_vectors.py | diff - crates/shachofen-v2/tests/vectors.hex
-      - run: cargo check --locked --manifest-path fuzz/Cargo.toml --bin container
+      - run: cargo check --locked --manifest-path fuzz/Cargo.toml --bin container --bin encrypted
       - run: cargo build --locked --release
       - run: python tools/differential.py target/release/shachofen
       - run: cargo build --locked --example rules
