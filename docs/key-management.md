@@ -30,12 +30,23 @@ all related archives as readable and replaceable. Isolate the source,
 rotate credentials on a trusted host and reassess provenance using external
 records. Rotation cannot restore confidentiality of previously copied data.
 
-## Enforced limits and open policy
+## Enforced limits and operator policy
 
-Each encoder call generates a fresh 28-byte salt and derives one file key.
-The data counter starts at zero and the record count fits u32. The CLI
-caps original input at 1 GiB. See [exact derivation](format-v2.md#file-key-and-counter).
-The program has no shared key registry, usage counter across devices, expiry
-or revocation mechanism. A per-test key is a conservative practice.
+For a synthetic campaign, assign a credential to one writer and one archive.
+Treat even a failed encryption attempt as consuming that assignment.
+Use a fresh credential for the next encoding. Retain the previous credential
+only to check or recover the original. Stop automated retries on the first
+authentication failure and check the credential source and archive provenance.
+These operational rules require coordination outside the program.
+
+Both encrypted writers and readers enforce a 1 GiB uncompressed data limit
+or 1,040 MiB of stored bytes for a compressed frame including its prefix.
+The CLI checks the original size separately. There are at most 266,240
+data counters per file key and at most 798,720 tag checks per decode,
+including repair and release. See the [per-suite calculations](security-evidence.md#file-keys-and-bounds).
+These limits apply per operation. Lower caller limits still apply.
+
+The program cannot observe other processes, key copies or repeated invocations.
+It has no shared key registry, global retry count, expiry or revocation mechanism.
 Independent review must set master-key lifetime, aggregate block and failed
 verification budgets before production use. Track [K2 and K4](findings.md).

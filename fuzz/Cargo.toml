@@ -3,15 +3,16 @@ name = "shachofen-fuzz"
 version = "0.0.0"
 edition = "2021"
 publish = false
+license = "MIT"
 
 [package.metadata]
 cargo-fuzz = true
 
 [dependencies]
-shachofen-carrier = { path = "../crates/shachofen-carrier" }
+shachofen-carrier = { path = "../crates/shachofen-carrier", version = "=0.0.0" }
 libfuzzer-sys = "0.4"
-shachofen-v2 = { path = "../crates/shachofen-v2" }
-shachofen-core = { path = "../crates/shachofen-core" }
+shachofen-v2 = { path = "../crates/shachofen-v2", version = "=0.0.0" }
+shachofen-core = { path = "../crates/shachofen-core", version = "=1.0.0-dev.0" }
 
 [workspace]
 

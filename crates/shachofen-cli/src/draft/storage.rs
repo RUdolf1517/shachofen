@@ -6,7 +6,20 @@ use std::{
     fs::File,
     io::{self, Read, Seek, SeekFrom, Write},
 };
-use tempfile::tempfile;
+/// Check the open descriptor before writing any archive or plaintext bytes.
+pub(super) fn private_file() -> io::Result<File> {
+    let file = tempfile::tempfile()?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        let meta = file.metadata()?;
+        if meta.nlink() != 0 || meta.mode() & 0o077 != 0 {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+    }
+    Ok(file)
+}
 
 pub(super) struct Spool {
     file: RefCell<File>,
@@ -16,7 +29,7 @@ pub(super) struct Spool {
 impl Spool {
     pub fn new() -> io::Result<Self> {
         Ok(Self {
-            file: RefCell::new(tempfile()?),
+            file: RefCell::new(private_file()?),
             ends: vec![0],
         })
     }
@@ -31,10 +44,13 @@ impl Records for Spool {
             if record.is_empty() || record.len() > shachofen_carrier::MAX_SEGMENT {
                 return Err(io::ErrorKind::InvalidData.into());
             }
+            let next = end
+                .checked_add(record.len() as u64)
+                .ok_or(io::ErrorKind::InvalidData)?;
             let file = self.file.get_mut();
             file.seek(SeekFrom::Start(end))?;
             file.write_all(&record)?;
-            end += record.len() as u64;
+            end = next;
         }
         self.ends.push(end);
         Ok(())
@@ -44,13 +60,17 @@ impl Records for Spool {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let start = self.ends[i];
-        let len = self.ends[i + 1] - start;
+        let len = self.ends[i + 1]
+            .checked_sub(start)
+            .and_then(|n| usize::try_from(n).ok())
+            .filter(|&n| n <= shachofen_carrier::MAX_SEGMENT)
+            .ok_or(io::ErrorKind::InvalidData)?;
         if len == 0 {
             return Ok(None);
         }
         let mut file = self.file.borrow_mut();
         file.seek(SeekFrom::Start(start))?;
-        let mut record = vec![0; len as usize];
+        let mut record = vec![0; len];
         file.read_exact(&mut record)?;
         Ok(Some(record))
     }
@@ -66,6 +86,27 @@ mod tests {
             ecc::{Archive, Encoder, Layout},
         },
     };
+    #[cfg(unix)]
+    #[test]
+    fn scratch_is_unlinked_and_private() {
+        use std::os::unix::fs::MetadataExt;
+        let meta = private_file().unwrap().metadata().unwrap();
+        assert_eq!(meta.nlink(), 0);
+        assert_eq!(meta.mode() & 0o777, 0o600);
+    }
+
+    #[test]
+    fn invalid_spool_offsets_fail_without_writing() {
+        let mut spool = Spool::new().unwrap();
+        spool.ends = vec![0, u64::MAX];
+        assert!(spool.append(Some(vec![1])).is_err());
+        assert_eq!(spool.file.get_mut().metadata().unwrap().len(), 0);
+        assert!(spool.load(0).is_err());
+        spool.ends.push(0);
+        assert!(spool.load(1).is_err());
+        assert!(spool.load(usize::MAX).is_err());
+    }
+
     #[test]
     fn multiple_groups_and_short_tail() {
         let key = Credential::read_key(&[4; 32][..]).unwrap();

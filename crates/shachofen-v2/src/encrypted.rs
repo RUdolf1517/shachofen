@@ -15,6 +15,21 @@ pub mod ecc;
 const VERSION: u8 = 0x87;
 const TAG: usize = 16;
 const MEMORY: u32 = 65536;
+pub const MAX_PASSPHRASE: usize = 4096;
+pub const MAX_PLAINTEXT: u64 = 1 << 30;
+pub const MAX_STORED: u64 = MAX_PLAINTEXT + (16 << 20);
+
+fn check_length(header: Header, compressed: bool) -> io::Result<()> {
+    let max = if compressed {
+        MAX_STORED
+    } else {
+        MAX_PLAINTEXT
+    };
+    if header.length > max {
+        return Err(invalid("encrypted profile length exceeds limit"));
+    }
+    Ok(())
+}
 
 #[derive(Clone, Copy, Default)]
 #[repr(u8)]
@@ -46,27 +61,42 @@ impl Credential {
         u8::from(matches!(self, Self::Passphrase(_)))
     }
 
-    fn master_key(&self, salt: &[u8]) -> io::Result<SecretBox<[u8; 32]>> {
-        let mut out = SecretBox::<[u8; 32]>::default();
+    /// Keep the caller's original buffer guarded until this copy completes.
+    pub fn from_passphrase(bytes: &[u8]) -> io::Result<Self> {
+        if !(1..=MAX_PASSPHRASE).contains(&bytes.len()) {
+            return Err(invalid("invalid passphrase length"));
+        }
+        let mut secret: SecretSlice<u8> = vec![0; bytes.len()].into();
+        secret.expose_secret_mut().copy_from_slice(bytes);
+        Ok(Self::Passphrase(secret))
+    }
+
+    fn extract(&self, salt: &[u8; 28]) -> io::Result<hkdf::Hkdf<sha2::Sha256>> {
+        let extract = |bytes: &[u8]| hkdf::Hkdf::new(Some(salt), bytes);
         match self {
-            Self::Raw(key) => out.expose_secret_mut().copy_from_slice(key.expose_secret()),
+            Self::Raw(key) => Ok(extract(key.expose_secret())),
             Self::Passphrase(secret) => {
-                if secret.expose_secret().is_empty() {
-                    return Err(invalid("empty passphrase"));
+                if !(1..=MAX_PASSPHRASE).contains(&secret.expose_secret().len()) {
+                    return Err(invalid("invalid passphrase length"));
                 }
                 let params = Params::new(MEMORY, 3, 1, Some(32)).map_err(|_| auth())?;
-                let mut blocks = Zeroizing::new(vec![Block::default(); params.block_count()]);
+                let mut blocks = Zeroizing::new(Vec::new());
+                blocks
+                    .try_reserve_exact(params.block_count())
+                    .map_err(|_| io::ErrorKind::OutOfMemory)?;
+                blocks.resize_with(params.block_count(), Block::default);
+                let mut master = SecretBox::<[u8; 32]>::default();
                 Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
                     .hash_password_into_with_memory(
                         secret.expose_secret(),
-                        salt,
-                        out.expose_secret_mut(),
+                        &salt[..16],
+                        master.expose_secret_mut(),
                         &mut blocks[..],
                     )
                     .map_err(|_| auth())?;
+                Ok(extract(master.expose_secret()))
             }
         }
-        Ok(out)
     }
 }
 
@@ -105,6 +135,7 @@ impl Profile {
         random.copy_from_slice(&g[32..60]);
         let header = Header::new(u64::from_le_bytes(length), u32::from_le_bytes(size))
             .map_err(|_| auth())?;
+        check_length(header, g[5] & 4 != 0).map_err(|_| auth())?;
         if header.length > limit {
             return Err(auth());
         }
@@ -153,9 +184,7 @@ impl Profile {
 
     // Layout::apply must finalize the profile before key derivation.
     fn file_key(&self, credential: &Credential) -> io::Result<SecretBox<[u8; 32]>> {
-        let master = credential.master_key(&self.global[32..48])?;
-        let hkdf =
-            hkdf::Hkdf::<sha2::Sha256>::new(Some(&self.global[32..60]), master.expose_secret());
+        let hkdf = credential.extract(self.global[32..60].try_into().map_err(|_| auth())?)?;
         let mut key = SecretBox::<[u8; 32]>::default();
         hkdf.expand_multi_info(
             &[b"Shachofen/v2/file-key", &self.global[4..8]],
@@ -226,6 +255,7 @@ pub fn encrypt(
     suite: Suite,
     credential: &Credential,
 ) -> io::Result<()> {
+    check_length(header, false)?;
     let mut random = [0; 28];
     getrandom::fill(&mut random).map_err(|_| io::Error::other("randomness unavailable"))?;
     Profile::new(header, suite, credential.kdf(), random).write(src, dst, credential)
@@ -264,6 +294,27 @@ pub fn decrypt(
 mod tests {
     use super::*;
     use Suite::{Aes256Gcm, ChaCha20Poly1305};
+
+    #[test]
+    fn budgets_apply_before_record_allocation() {
+        for (compressed, maximum) in [(false, MAX_PLAINTEXT), (true, MAX_STORED)] {
+            for length in [maximum, maximum + 1] {
+                let header = Header::new(length, 4096).unwrap();
+                let mut g = Profile::new(header, ChaCha20Poly1305, 0, [0; 28]).global;
+                if compressed {
+                    g[4] = 0x89;
+                    g[5] = 5;
+                    seal(&mut g);
+                }
+                assert_eq!(Profile::fields(&g, u64::MAX, 0).is_ok(), length == maximum);
+                assert!(Profile::fields(&g, maximum - 1, 0).is_err());
+                if length > maximum {
+                    assert!(ecc::record_lengths(&g, u64::MAX, usize::MAX).is_err());
+                }
+            }
+        }
+        assert_eq!(Header::new(MAX_STORED, 4096).unwrap().count, 266_240);
+    }
 
     #[test]
     fn independent_vectors() {

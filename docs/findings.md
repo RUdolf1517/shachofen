@@ -5,15 +5,18 @@ The [internal assessment](crypto-audit-internal.md) describes the previous
 schedule. The [external brief](crypto-audit.md) defines independent review.
 No entry has external sign-off.
 
-| ID | Status and responsible role | Required evidence to close |
+See [local evidence](security-evidence.md) for the precise scope and limits.
+The implementation column tracks completed work separately from release decisions.
+
+| ID | Local implementation or verification | Outstanding release decision |
 |---|---|---|
-| K1 | Per-file derivation implemented, cryptographic reviewer pending | Review [schedule](format-v2.md#file-key-and-counter), counter and context tests, all [vectors](test-vectors.md) and RNG rollback assumptions |
-| K2 | Open, protocol maintainer | Quantified limits per suite, across writers and over a master key lifetime. Document enforcement and rotation |
-| K3 | Open, performance maintainer | Argon2id calibration on supported systems and reviewed lane-count decision |
-| K4 | Partial, platform reviewers | Assess secret copies, HKDF and cipher state, temporary storage, stdout and operating system retention |
-| K5 | Open, dependency reviewers | Record exact versions, native and unsafe code review including erase and Zstd, target dispatch and timing assumptions |
-| K6 | Partial, codec maintainer | Cross-check repair, format routing and error distinctions on each platform. Include the [partial-group fixture](test-vectors.md) |
-| K7 | Pending, independent reviewer | Signed scope, findings, fixes or accepted residual risks and retest report tied to the release candidate |
+| K1 | Per-file HKDF, counter bounds, context tests and [vectors](test-vectors.md) | Independent review of the schedule and RNG assumptions |
+| K2 | Enforced per-archive size and record limits, documented [work counts and rotation](key-management.md) | Approve a production master-key lifetime and aggregate verification policy across writers |
+| K3 | [Linux calibration](security-evidence.md#password-calibration) and compatibility decision for current profiles | Repeat on other release targets and review lane count before freeze |
+| K4 | Guarded credentials, MAC features, checked scratch offsets, private Unix descriptors and output tests | Windows ACL and cleanup tests, other platform checks and third-party memory retention review |
+| K5 | Both lockfiles scanned, licenses checked and [selected dependency paths inspected](security-evidence.md#dependency-review) | Independent native, unsafe and timing assessment for target backends |
+| K6 | Linux authentication, repair, malformed input, size limits and atomic failure tests | Record all-feature CLI results for the same source on macOS and Windows |
+| K7 | [Review brief](crypto-audit.md) ready | Independent signed report and retest against a frozen candidate |
 
 For each change record the affected and fixed commit IDs, regression test,
 evidence location, reviewer, decision and date. Keep sensitive details in

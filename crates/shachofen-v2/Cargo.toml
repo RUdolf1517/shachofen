@@ -13,6 +13,10 @@ sha2 = "0.10"
 chacha20poly1305 = { version = "0.10", default-features = false }
 aes-gcm = { version = "0.10", default-features = false, features = ["aes", "zeroize"] }
 aes = { version = "0.8", features = ["zeroize"] }
+# Enable cleanup in the transitive MAC implementations where supported.
+ghash = { version = "0.5", features = ["zeroize"] }
+polyval = { version = "0.6", features = ["zeroize"] }
+poly1305 = { version = "0.8", features = ["zeroize"] }
 getrandom = "0.3"
 zeroize = "1.8"
 secrecy = "0.10"

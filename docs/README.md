@@ -11,7 +11,7 @@ is reserved. No release or independent cryptographic approval is claimed.
 | Understand implementation and plans | [Architecture](architecture.md) · [Roadmap](roadmap.md) · [Changelog](../CHANGELOG.md) |
 | Assess protection and limitations | [Threat model](threat-model.md) · [Design decisions](crypto-design.md) · [Key handling](key-management.md) |
 | Reproduce checks | [v0 oracle](../tools/README.md) · [Vectors](test-vectors.md) · [Fuzzing](fuzzing.md) · [Benchmarks](benchmarks.md) |
-| Review v2 | [CLI review](v2-review.md) · [External brief](crypto-audit.md) · [Historical internal report](crypto-audit-internal.md) · [Findings](findings.md) |
+| Review v2 | [CLI review](v2-review.md) · [External brief](crypto-audit.md) · [Historical internal report](crypto-audit-internal.md) · [Findings](findings.md) · [Local security checks](security-evidence.md) |
 | Evaluate a release | [v1 criteria](v1-criteria.md) · [v2 criteria](v2-criteria.md) · [Release procedure](release-process.md) |
 | Contribute or report a security issue | [Contributing](../CONTRIBUTING.md) · [Private reporting](../SECURITY.md) |
 

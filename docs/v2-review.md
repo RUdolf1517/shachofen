@@ -65,6 +65,9 @@ Compressed decode also stages the frame and unpacked bytes to prevent a
 malformed tail from releasing partial output, even on stdout.
 
 **Use trusted temporary storage.** Temporary files can contain plaintext.
+On Unix, scratch files must be unlinked and owner-only before use.
+The CLI fails if it cannot establish those conditions. On Windows use
+a private temporary directory with restrictive ACLs.
 Automatic cleanup does not guarantee physical erasure. Budget disk space
 for input, parity, repairs and output. File output is atomic. Discard stdout
 if a command fails. The header exposes stored length and group layout.
@@ -84,6 +87,7 @@ cargo clippy --locked --workspace --all-features --all-targets -- -D warnings
 cargo audit
 cargo audit -f fuzz/Cargo.lock
 cargo deny --all-features --locked check
+cargo deny --manifest-path fuzz/Cargo.toml --config fuzz/deny.toml --locked check
 set -e
 for target in container encrypted carrier ecc; do
   bash tools/fuzz-review.sh "$target" 60

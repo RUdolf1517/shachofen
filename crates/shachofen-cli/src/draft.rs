@@ -7,7 +7,7 @@ use shachofen_carrier::archive;
 use shachofen_v2::{
     DEFAULT_SIZE, Header,
     encrypted::{
-        Credential, Suite,
+        Credential, MAX_PASSPHRASE, MAX_PLAINTEXT as LIMIT, MAX_STORED as STORED_LIMIT, Suite,
         ecc::{Archive, Encoder, Layout, Records, Status},
     },
 };
@@ -19,9 +19,6 @@ use std::{
 use storage::Spool;
 use zeroize::Zeroizing;
 
-const LIMIT: u64 = 1 << 30;
-// Allow Zstd expansion on incompressible input, including framing.
-const STORED_LIMIT: u64 = LIMIT + (16 << 20);
 const MAX_RECORDS: usize = 2 * (STORED_LIMIT as usize / 4096) + 8;
 const TEXT_LIMIT: u64 = 256 << 30;
 const KEY: Failure = Failure(7, "missing or invalid key");
@@ -63,11 +60,11 @@ impl Options {
         if let Some(path) = &self.key_file {
             return Credential::read_key(File::open(path).map_err(|_| KEY)?).map_err(|_| KEY);
         }
-        let mut secret = Zeroizing::new(Vec::with_capacity(4097));
+        let mut secret = Zeroizing::new(Vec::with_capacity(MAX_PASSPHRASE + 1));
         if let Some(path) = &self.passphrase_file {
             File::open(path)
                 .map_err(|_| KEY)?
-                .take(4097)
+                .take(MAX_PASSPHRASE as u64 + 1)
                 .read_to_end(&mut secret)
                 .map_err(|_| KEY)?;
         } else {
@@ -78,10 +75,7 @@ impl Options {
                 .map_err(|_| KEY)?
                 .into_bytes();
         }
-        if !(1..=4096).contains(&secret.len()) {
-            return Err(KEY);
-        }
-        Ok(Credential::Passphrase(std::mem::take(&mut *secret).into()))
+        Credential::from_passphrase(&secret).map_err(|_| KEY)
     }
     fn encoding_flags(&self) -> bool {
         self.compress || self.aes || self.chunk_size.is_some() || self.ecc.is_some()
@@ -104,7 +98,7 @@ fn read(path: &Path) -> Result<Archive<Spool>> {
 fn verify(a: &Archive<Spool>, key: &Credential, mut out: impl Write) -> Result<Vec<u32>> {
     let status = a.inspect(STORED_LIMIT).map_err(|_| FORMAT)?;
     let mut frame = if a.compressed() {
-        Some(tempfile::tempfile()?)
+        Some(storage::private_file()?)
     } else {
         None
     };

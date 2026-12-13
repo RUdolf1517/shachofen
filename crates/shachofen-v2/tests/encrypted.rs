@@ -117,3 +117,52 @@ fn fresh_salts_and_wrong_password() {
     assert_ne!(a[32..60], b[32..60]);
     reject(&a, &Credential::Passphrase(b"wrong".to_vec().into()), 3);
 }
+
+#[test]
+fn encrypted_limits_precede_output() {
+    use shachofen_v2::encrypted::{
+        MAX_PASSPHRASE, MAX_PLAINTEXT, MAX_STORED,
+        ecc::{Encoder, Layout},
+    };
+    for len in [0, 1, MAX_PASSPHRASE, MAX_PASSPHRASE + 1] {
+        assert_eq!(
+            Credential::from_passphrase(&vec![7; len]).is_ok(),
+            (1..=MAX_PASSPHRASE).contains(&len)
+        );
+    }
+    let mut out = Vec::new();
+    let pass = Credential::Passphrase(vec![42; MAX_PASSPHRASE + 1].into());
+    assert!(
+        encrypt(
+            io::empty(),
+            &mut out,
+            Header::new(0, 4096).unwrap(),
+            Suite::default(),
+            &pass
+        )
+        .is_err()
+    );
+    assert!(out.is_empty());
+    for suite in [Suite::ChaCha20Poly1305, Suite::Aes256Gcm] {
+        let header = Header::new(MAX_PLAINTEXT + 1, 4096).unwrap();
+        assert!(encrypt(io::empty(), &mut out, header, suite, &key()).is_err());
+        assert!(out.is_empty());
+        for (compressed, limit) in [(false, MAX_PLAINTEXT), (true, MAX_STORED)] {
+            let encoder = Encoder {
+                header: Header::new(limit + 1, 4096).unwrap(),
+                suite,
+                layout: Layout::default(),
+                compressed,
+            };
+            assert!(
+                encoder
+                    .write(io::empty(), &key(), Vec::new(), |_, bytes| {
+                        out.extend_from_slice(bytes);
+                        Ok(())
+                    })
+                    .is_err()
+            );
+            assert!(out.is_empty());
+        }
+    }
+}

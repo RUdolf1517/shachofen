@@ -40,3 +40,18 @@ reconstruction. CLI tests separately check decompression and file output.
 Regenerate only with a reviewed specification change. Inspect differences,
 record generator versions, retain old readers for migration and investigate
 any mismatch before accepting new bytes.
+
+## Cross-build compatibility
+
+For two trusted CLI binaries built with `v2-draft` that both support
+0x87–0x8A, run the [cross-build check](../tools/check_draft_compatibility.py)
+with paths to the previous and candidate binaries. Keep them in separate
+target directories. The tool uses synthetic random data and disposable
+keys in a private directory. It compares recovered bytes in both directions
+for both AEAD suites, with and without Zstd and with zero or one parity
+record. A mismatch or nonzero CLI exit fails the check. This test does
+not apply to retired 0x83–0x86 profiles.
+
+```sh
+python tools/check_draft_compatibility.py "$PREVIOUS_DRAFT" "$CANDIDATE_DRAFT"
+```

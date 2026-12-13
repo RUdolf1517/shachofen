@@ -1,27 +1,45 @@
+use super::storage::private_file;
 use super::{FORMAT, Failure, LIMIT, Result};
 use std::{
     fs::File,
     io::{self, BufRead, Read, Seek, Write},
 };
-use tempfile::tempfile;
 
 const LARGE: Failure = Failure(2, "input exceeds 1 GiB");
+
+// Keep the application-owned plaintext transfer buffer guarded on I/O errors too.
+fn copy_private(mut input: impl Read, mut output: impl Write) -> io::Result<u64> {
+    let mut buffer = zeroize::Zeroizing::new([0u8; 65536]);
+    let mut total = 0u64;
+    loop {
+        let n = match input.read(&mut *buffer) {
+            Ok(0) => return Ok(total),
+            Ok(n) => n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        total = total
+            .checked_add(n as u64)
+            .ok_or(io::ErrorKind::InvalidData)?;
+        output.write_all(&buffer[..n])?;
+    }
+}
 
 /// The header commits to stored length. Stage pipes or compressed frames
 /// in an anonymous temporary file to determine it before sealing any data.
 pub(super) fn prepare(mut input: impl Read, compress: bool) -> Result<(File, u64)> {
-    let mut file = tempfile()?;
+    let mut file = private_file()?;
     let mut limited = (&mut input).take(LIMIT + 1);
     let len = if compress {
         file.write_all(&[0; 8])?;
         let mut encoder = zstd::stream::Encoder::new(&mut file, 3)?;
-        let n = io::copy(&mut limited, &mut encoder)?;
+        let n = copy_private(&mut limited, &mut encoder)?;
         encoder.finish()?;
         file.rewind()?;
         file.write_all(&n.to_le_bytes())?;
         n
     } else {
-        io::copy(&mut limited, &mut file)?
+        copy_private(&mut limited, &mut file)?
     };
     if len > LIMIT {
         return Err(LARGE);
@@ -47,7 +65,7 @@ pub(super) fn unpack(mut input: impl Read, mut out: impl Write) -> Result<()> {
     }
     let mut frame = zstd::stream::Decoder::new(magic.as_slice().chain(input))?.single_frame();
     frame.window_log_max(23)?;
-    let mut staged = tempfile()?;
+    let mut staged = private_file()?;
     let mut buf = zeroize::Zeroizing::new([0u8; 65536]);
     let mut remaining = len;
     loop {
@@ -62,7 +80,14 @@ pub(super) fn unpack(mut input: impl Read, mut out: impl Write) -> Result<()> {
         return Err(FORMAT);
     }
     staged.rewind()?;
-    io::copy(&mut staged, &mut out)?;
+    // Reuse the guarded buffer for publication as well as decompression.
+    let mut remaining = len;
+    while remaining > 0 {
+        let n = remaining.min(buf.len() as u64) as usize;
+        staged.read_exact(&mut buf[..n])?;
+        out.write_all(&buf[..n])?;
+        remaining -= n as u64;
+    }
     Ok(())
 }
 

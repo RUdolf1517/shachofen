@@ -126,7 +126,12 @@ Use the M1 little-endian layout and CRC32C conventions with these changes.
 | 12 | max(1, ceil(L / S)) |
 | 32 | 28 fresh random bytes of file salt for both credential types |
 
-Password input is a nonempty byte string with no normalization or trimming.
+The current draft readers and writers limit 0x87 and 0x88 to 1 GiB.
+For 0x89 and 0x8A the stored limit is 1,040 MiB including the prefix.
+The CLI checks decompressed size separately. These are implementation
+limits. The plaintext experiment retains its own caller-supplied limit.
+
+Password files and library credentials contain 1–4096 bytes without normalization or trimming.
 Argon2id v19 uses 65536 KiB, three iterations, one lane and a 32-byte result.
 The KDF is fixed by the profile. The caller must supply the matching credential
 type. Raw key readers require exactly 32 bytes including any whitespace.

@@ -157,6 +157,7 @@ impl Encoder {
         if parity.count() != 0 {
             return Err(invalid("nonempty parity store"));
         }
+        super::check_length(self.header, self.compressed)?;
         let mut random = [0; 28];
         getrandom::fill(&mut random).map_err(|_| io::Error::other("randomness unavailable"))?;
         let mut p = Profile::new(self.header, self.suite, key.kdf(), random);
@@ -174,6 +175,7 @@ impl Encoder {
         };
         let mut buf = Zeroizing::new(vec![0; self.header.size as usize]);
         emit(0, &p.global)?;
+        let mut next_parity = n;
         for c in p.records() {
             let data = &mut buf[..c.length as usize];
             src.read_exact(data)?;
@@ -190,7 +192,8 @@ impl Encoder {
                     rs.encode(&mut shards)
                         .map_err(|_| invalid("parity encoding failed"))?;
                     for shard in &shards[k..] {
-                        parity.append(Some(parity_record(n + parity.count() as u32, shard)))?;
+                        parity.append(Some(parity_record(next_parity, shard)))?;
+                        next_parity = next_parity.checked_add(1).ok_or_else(auth)?;
                     }
                     // Unused slots and short tails in the next group are zero.
                     for shard in &mut shards[..k] {
@@ -200,6 +203,9 @@ impl Encoder {
             }
         }
         crate::eof(src)?;
+        if next_parity != total || parity.count() != (total - n) as usize {
+            return Err(invalid("inconsistent parity store"));
+        }
         for i in n..total {
             emit(i + 1, &parity.load((i - n) as usize)?.ok_or_else(auth)?)?;
         }

@@ -215,3 +215,80 @@ fn compressed_pipe_above_old_limit() {
         .assert()
         .code(2);
 }
+
+#[test]
+fn invalid_passphrase_file_does_not_replace_output() {
+    let dir = tempfile::tempdir().unwrap();
+    let pass = dir.path().join("credential");
+    let dest = dir.path().join("existing");
+    fs::write(&dest, b"preserve").unwrap();
+    for size in [0, 4097] {
+        fs::write(&pass, vec![b'Q'; size]).unwrap();
+        cli("encode")
+            .args(["--force", "--passphrase-file"])
+            .arg(&pass)
+            .arg("-")
+            .arg(&dest)
+            .write_stdin("synthetic")
+            .assert()
+            .code(7)
+            .stdout("")
+            .stderr("shachofen: missing or invalid key\n");
+        assert_eq!(fs::read(&dest).unwrap(), b"preserve");
+    }
+}
+
+#[test]
+fn recovered_file_is_private_and_scratch_is_cleaned() {
+    #[cfg(unix)]
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let scratch = dir.path().join("scratch");
+    fs::create_dir(&scratch).unwrap();
+    let key = dir.path().join("key");
+    let dest = dir.path().join("output");
+    fs::write(&key, [8; 32]).unwrap();
+    let archive = cli("encode")
+        .env("TMPDIR", &scratch)
+        .env("TEMP", &scratch)
+        .env("TMP", &scratch)
+        .args([
+            "--compress",
+            "--chunk-size",
+            "4096",
+            "--ecc",
+            "0",
+            "--key-file",
+        ])
+        .arg(&key)
+        .args(["-", "-"])
+        .write_stdin("synthetic")
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    assert_eq!(fs::read_dir(&scratch).unwrap().count(), 0);
+    for value in [7, 8] {
+        fs::write(&key, [value; 32]).unwrap();
+        cli("decode")
+            .env("TMPDIR", &scratch)
+            .env("TEMP", &scratch)
+            .env("TMP", &scratch)
+            .arg("--key-file")
+            .arg(&key)
+            .arg("-")
+            .arg(&dest)
+            .write_stdin(archive.clone())
+            .assert()
+            .code(if value == 8 { 0 } else { 5 })
+            .stdout("");
+        assert_eq!(fs::read_dir(&scratch).unwrap().count(), 0);
+        if value == 7 {
+            assert!(!dest.exists());
+        }
+    }
+    assert_eq!(fs::read(&dest).unwrap(), b"synthetic");
+    #[cfg(unix)]
+    assert_eq!(fs::metadata(&dest).unwrap().permissions().mode() & 0o077, 0);
+}

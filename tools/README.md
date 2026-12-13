@@ -68,7 +68,9 @@ procedure](../docs/fuzzing.md) and [profile measurements](../docs/benchmarks.md)
 
 The extended workflow runs `cargo audit` and `cargo deny --locked check`.
 Also run `cargo audit -f fuzz/Cargo.lock` and `cargo deny --all-features --locked check` locally.
-Use the locked dependency graph when reviewing new licences and sources.
+Use `cargo deny --manifest-path fuzz/Cargo.toml --config fuzz/deny.toml --locked check`
+for the unpublished harness graph. The libfuzzer-sys exception is specific
+to test tooling. Use the locked dependency graph when reviewing new licences and sources.
 The current graph pulls two versions each of windows-sys and windows-link
 through separate upstream packages. Keep duplicate warnings visible until
 the upstream version requirements converge. Review the paths with

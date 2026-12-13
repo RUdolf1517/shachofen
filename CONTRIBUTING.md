@@ -55,6 +55,7 @@ cargo +stable install cargo-deny cargo-audit --locked
 rustup toolchain install nightly --profile minimal
 cargo +nightly install cargo-fuzz --locked --version 0.13.2
 cargo deny --all-features --locked check
+cargo deny --manifest-path fuzz/Cargo.toml --config fuzz/deny.toml --locked check
 cargo audit
 cargo audit -f fuzz/Cargo.lock
 ```

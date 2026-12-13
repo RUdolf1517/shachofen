@@ -58,6 +58,11 @@ version; see [docs/roadmap.md §14](docs/roadmap.md#14-versioning-and-release-po
 
 ### Security
 
+- Apply draft size and passphrase limits to library callers as well as the CLI.
+  Oversized experimental archives may need the original library reader.
+- Guard staging buffers, enable supported MAC cleanup features and require
+  private unlinked scratch files on Unix. See [local checks](docs/security-evidence.md).
+
 - Format v0 is **not encryption** and provides no confidentiality or integrity.
   Authenticated encryption is available only in the unpublished `v2-draft` build.
 
