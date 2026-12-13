@@ -142,3 +142,19 @@ fn independent_two_plus_two_parity() {
         assert_eq!(bytes(3)[20 + i], b ^ twice);
     }
 }
+
+#[test]
+fn inspection_separates_crc_and_authentication() {
+    use ecc::Status::{Invalid, Missing, ValidCrc};
+    let (_, mut a) = build(7, Layout::new(1, 1).unwrap());
+    assert_eq!(a.inspect(7).unwrap(), [ValidCrc, ValidCrc]);
+    assert!(a.inspect(6).is_err());
+    a.records[1] = None;
+    *a.records[0].as_mut().unwrap().last_mut().unwrap() ^= 1;
+    assert_eq!(a.inspect(7).unwrap(), [ValidCrc, Missing]);
+    reject(&a, &key());
+    a.records[0].as_mut().unwrap()[20] ^= 1;
+    assert_eq!(a.inspect(7).unwrap(), [Invalid, Missing]);
+    a.records[0] = Some(vec![0]);
+    assert_eq!(a.inspect(7).unwrap(), [Invalid, Missing]);
+}

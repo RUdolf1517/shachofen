@@ -8,6 +8,7 @@ publish = false
 cargo-fuzz = true
 
 [dependencies]
+shachofen-carrier = { path = "../crates/shachofen-carrier" }
 libfuzzer-sys = "0.4"
 shachofen-v2 = { path = "../crates/shachofen-v2" }
 shachofen-core = { path = "../crates/shachofen-core" }
@@ -45,6 +46,13 @@ bench = false
 [[bin]]
 name = "ecc"
 path = "fuzz_targets/ecc.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "carrier"
+path = "fuzz_targets/carrier.rs"
 test = false
 doc = false
 bench = false

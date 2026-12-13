@@ -16,3 +16,24 @@ shachofen-core = { path = "../shachofen-core", version = "1.0.0-dev.0" }
 tempfile = "3"
 [dev-dependencies]
 assert_cmd = "2"
+
+[features]
+v2-draft = ["dep:shachofen-carrier", "dep:shachofen-v2", "dep:zeroize", "dep:rpassword"]
+
+[dependencies.shachofen-carrier]
+path = "../shachofen-carrier"
+version = "0.0.0"
+optional = true
+
+[dependencies.shachofen-v2]
+path = "../shachofen-v2"
+version = "0.0.0"
+optional = true
+
+[dependencies.zeroize]
+version = "1"
+optional = true
+
+[dependencies.rpassword]
+version = "7"
+optional = true
