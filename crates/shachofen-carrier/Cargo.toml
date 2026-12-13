@@ -1,0 +1,14 @@
+[package]
+name = "shachofen-carrier"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+shachofen-core = { path = "../shachofen-core" }
+cozy-chess = "0.3.4"
+
+[dev-dependencies]
+shachofen-v2 = { path = "../shachofen-v2" }

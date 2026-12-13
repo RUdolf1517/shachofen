@@ -1,0 +1,38 @@
+[Shachofen "2"]
+[Segment "7"]
+[Seq "0"]
+[Result "*"]
+
+1. a3 a6 2. e4 g5 3. a4 Nf6 4. c3 Bg7 5. Ke2 O-O
+6. Kd3 Nd5 7. Ra2 Ra7 8. Kc2 Nb4+ 9. Kb3 Bxc3 10. Bb5 Bh8
+11. Bc6 Qe8 12. g4 N8xc6 13. Qe1 d5 14. Qe3 Nd3 15. Kc2 Kg7
+16. Qf3 Nd4+ 17. Kxd3 h5 18. h3 f5 19. Qe3 Qxa4 20. h4 Nf3
+21. Ra3 fxe4+ 22. Ke2 Nxh4 23. Ra1 Ng6 24. Qb6 Qc4+ 25. d3 Rg8
+26. Nf3 Qd4 27. Ng1 h4 28. Kd1 Kf7 29. Nh3 c6 30. Qxd4 Bd7
+31. Qa4 Rga8 32. Na3 Kf6 33. Re1 b5 34. Nc4 Bg7 35. Ke2 bxc4
+36. Be3 Bh8 37. b4 Bc8 38. Rac1 Bxg4+ 39. Kf1 e5 40. Nxg5 Bf5
+41. Qa3 exd3 42. b5 cxb5 43. Kg1 Be6 44. Qa1 b4 45. Bc5 Bg4
+46. Rcd1 Bh5 47. Rf1 Nf8 48. Rd2 a5 49. Re1 Rb7 50. Rb2 Bd1
+51. Rbe2 Bxe2 52. Nh7+ Nxh7 53. f4 Rab8 54. Kh1 Rd8 55. Bd6 Rdd7
+56. Kh2 Rd8 57. Qa2 Rbd7 58. Qxc4 h3 59. Qc7 Rxd6 60. Qa7 Ng5
+61. Qg7+ Ke6 62. Qh7 Nf3+ 63. Kg3 Ra6 64. Qe7+ Kxe7 65. Rb1 Rb6
+66. f5 Rdd6 67. Rf1 e4 68. Rh1 Kf6 69. Kg4 Rd7 70. Kf4 h2
+71. Rg1 Rf7 72. Ra1 b3 73. Rg1 hxg1=B 74. Kg3 d4 75. Kg2 Be3
+76. Kh3 Bf2 77. Kg2 Ra6 78. Kxf2 Rd7 79. Kg3 Kf7 80. Kg2 Nd2
+81. Kf2 Rd5 82. Kg2 Bg7 83. Kh2 e3 84. Kh1 Ne4 85. Kg1 Rf6
+86. Kg2 Rb6 87. f6 d2 88. Kh1 d1=B 89. Kg2 Nc3 90. Kh1 Bf3+
+91. Kh2 Na2 92. Kh3 Re5 93. Kh2 Re7 94. Kg1 Bde2 95. Kh2 Ree6
+96. Kg3 Kg6 97. f7 Ra6 98. Kh2 Ra7 99. f8=N+ Bxf8 100. Kg1 Bb5
+*
+
+[Shachofen "2"]
+[Segment "7"]
+[Seq "1"]
+[Result "*"]
+
+1. g3 d6 2. a3 a5 3. d4 g5 4. d5 Ra6 5. e3 c6
+6. f4 Kd7 7. h3 Ra7 8. Ne2 b5 9. Ra2 b4 10. Nd4 Ra6
+11. Qd3 a4 12. Bg2 Nf6 13. Rh2 Rb6 14. Ra1 Qc7 15. Bd2 Rg8
+16. b3 gxf4 17. Bc3 fxg3 18. dxc6+ Kd8 19. Nd2 Ba6 20. Nb1 Bc8
+21. Nd2 Nd5 22. Qe4 h6 23. Rb1 Rg6 24. Qf5 Na6 25. Rd1 axb3
+26. h4 bxc2 27. Bf3 *

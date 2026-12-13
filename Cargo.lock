@@ -846,6 +846,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "shachofen-carrier"
+version = "0.0.0"
+dependencies = [
+ "cozy-chess",
+ "shachofen-core",
+ "shachofen-v2",
+]
+
+[[package]]
 name = "shachofen-cli"
 version = "1.0.0-dev.0"
 dependencies = [

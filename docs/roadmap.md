@@ -760,6 +760,7 @@ length is stored in the chunk header.
   internal draft version and are not released.
 
 ### 13.7 Arithmetic coding
+See the [M3 carrier draft and reproducible benchmark](carrier-v2.md).
 
 v0 wastes up to one bit per move because it uses `floor(log2 L)` instead of
 `log2 L`. v2 replaces the fixed-width index with a **uniform range coder**:
