@@ -9,6 +9,7 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
+shachofen-v2 = { path = "../crates/shachofen-v2" }
 shachofen-core = { path = "../crates/shachofen-core" }
 
 [workspace]
@@ -23,6 +24,13 @@ bench = false
 [[bin]]
 name = "pgn"
 path = "fuzz_targets/pgn.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "container"
+path = "fuzz_targets/container.rs"
 test = false
 doc = false
 bench = false

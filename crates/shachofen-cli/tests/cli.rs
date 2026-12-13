@@ -30,6 +30,7 @@ fn atomic() {
     for (text, code) in [
         ("1. e4 e5 2. Bh6 *", 4),
         ("1. a3", 3),
+        ("[Shachofen \"2\"]\n1. a3 a5 *", 3),
         ("1. *", 3),
         ("1. a3 *", 3),
         ("", 3),
@@ -229,4 +230,23 @@ fn unwritable_destination_directory_leaves_no_output() {
     result.code(1);
     assert!(!output.exists());
     assert_eq!(dir.path().read_dir().unwrap().count(), 0);
+}
+
+#[test]
+fn refuse_other_wire_versions() {
+    for prefix in ["", "1. a3 a5 *\n", "[Shachofen \"0\"]\n"] {
+        let pgn = format!("{prefix}[Shachofen \"2\"]\n1. a3 a5 *");
+        for args in [
+            &["decode", "-", "-"][..],
+            &["decode", "--strict-v0", "-", "-"],
+            &["inspect", "-"],
+        ] {
+            cli().args(args).write_stdin(pgn.clone()).assert().code(3);
+        }
+    }
+    cli()
+        .args(["decode", "-", "-"])
+        .write_stdin("[Shachofen \"0\"]\n1. a3 a5 *")
+        .assert()
+        .success();
 }

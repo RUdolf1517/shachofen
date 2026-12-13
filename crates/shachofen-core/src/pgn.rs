@@ -61,6 +61,9 @@ pub fn parse(
                 .and_then(|s| s[1..].split_once(char::is_whitespace))
                 .ok_or(Error::Invalid("bad tag"))?;
             let value = value.trim();
+            if name == "Shachofen" && value != "\"0\"" {
+                return Err(Error::Invalid("unsupported Shachofen version"));
+            }
             if name.is_empty()
                 || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
                 || !quoted(value)

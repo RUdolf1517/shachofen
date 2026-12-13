@@ -181,7 +181,12 @@ version = "0.0.0"
 dependencies = [
  "libfuzzer-sys",
  "shachofen-core",
+ "shachofen-v2",
 ]
+
+[[package]]
+name = "shachofen-v2"
+version = "0.0.0"
 
 [[package]]
 name = "shlex"
