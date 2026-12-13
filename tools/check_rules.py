@@ -30,6 +30,29 @@ def check():
     expected.clear()
 
 
+# Reach every position from the standard start so that the Rust adapter
+# also checks the legal alphabet immediately before each special move.
+lines = {
+    "mate": "f3 e5 g4 Qh4#",
+    "stalemate": "e3 a5 Qh5 Ra6 Qxa5 h5 Qxc7 Rah6 h4 f6 Qxd7+ Kf7 Qxb7 Qd3 Qxb8 Qh7 Qxc8 Kg6 Qe6",
+    "en passant": "e4 a6 e5 d5 exd6",
+    "both castles": "e4 e5 Nf3 Nc6 Bb5 d6 O-O Bd7 d4 Qe7 Nc3 O-O-O",
+}
+for piece in "BNQR":
+    lines[piece] = f"a4 h5 a5 h4 a6 h3 axb7 hxg2 bxa8={piece}"
+for label, line in lines.items():
+    board = chess.Board()
+    position(board)
+    for san in line.split():
+        board.push_san(san)
+        position(board)
+    if label == "mate" and not board.is_checkmate():
+        raise ValueError("Checkmate line changed")
+    if label == "stalemate" and not board.is_stalemate():
+        raise ValueError("Stalemate line changed")
+    games.append(" ".join(m.uci() for m in board.move_stack))
+check()
+
 for name in ("castling-promotion", "fifty-move", "insufficient", "threefold"):
     board = chess.Board()
     position(board)

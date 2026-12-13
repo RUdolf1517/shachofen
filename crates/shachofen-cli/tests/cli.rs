@@ -113,3 +113,120 @@ fn inspect() {
         .success()
         .stdout("games=1 moves=2 bits=8 payload_bytes=1\n");
 }
+
+#[test]
+fn rejects_bad_options_and_reports_exact_stats() {
+    cli()
+        .args(["encode", "--unknown", "-", "-"])
+        .assert()
+        .code(2);
+    let pgn = "1. a3 a5 *";
+    cli()
+        .args(["decode", "--format", "v0", "--stats", "-", "-"])
+        .write_stdin(pgn)
+        .assert()
+        .success()
+        .stdout(vec![0])
+        .stderr(format!(
+            "games=1 moves=2 bytes_in={} bytes_out=1\n",
+            pgn.len()
+        ));
+}
+
+#[test]
+fn failed_rename_preserves_destination_and_removes_temp_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let destination = dir.path().join("existing");
+    fs::create_dir(&destination).unwrap();
+    let keep = destination.join("keep");
+    fs::write(&keep, b"old").unwrap();
+    cli()
+        .args(["decode", "--force", "-"])
+        .arg(&destination)
+        .write_stdin("1. a3 a5 *")
+        .assert()
+        .code(1);
+    assert_eq!(fs::read(keep).unwrap(), b"old");
+    assert_eq!(dir.path().read_dir().unwrap().count(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn replacing_a_link_never_writes_through_to_its_target() {
+    let dir = tempfile::tempdir().unwrap();
+    let original = dir.path().join("read-only");
+    let link = dir.path().join("output");
+    fs::write(&original, b"old").unwrap();
+    let mut permissions = fs::metadata(&original).unwrap().permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(&original, permissions).unwrap();
+    std::os::unix::fs::symlink(&original, &link).unwrap();
+    cli()
+        .args(["decode", "-"])
+        .arg(&link)
+        .write_stdin("1. a3 a5 *")
+        .assert()
+        .code(1);
+    assert!(link.is_symlink());
+    cli()
+        .args(["decode", "--force", "-"])
+        .arg(&link)
+        .write_stdin("1. a3 a5 *")
+        .assert()
+        .success();
+    assert!(!link.is_symlink());
+    assert_eq!(fs::read(link).unwrap(), [0]);
+    assert_eq!(fs::read(original).unwrap(), b"old");
+}
+
+#[test]
+fn late_failure_cleans_up_after_the_writer_has_flushed() {
+    let dir = tempfile::tempdir().unwrap();
+    let dst = dir.path().join("payload");
+    let mut pgn = "1. a3 a5 *\n".repeat(258);
+    pgn.push_str("1. e5 *");
+    for existing in [false, true] {
+        if existing {
+            fs::write(&dst, b"preserve me").unwrap();
+        }
+        cli()
+            .args(["decode", "-f", "-"])
+            .arg(&dst)
+            .write_stdin(pgn.as_bytes())
+            .assert()
+            .code(4);
+        if existing {
+            assert_eq!(fs::read(&dst).unwrap(), b"preserve me");
+        }
+        assert_eq!(
+            dir.path().read_dir().unwrap().count(),
+            usize::from(existing)
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn unwritable_destination_directory_leaves_no_output() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let dst = dir.path().join("payload");
+    let original = fs::metadata(dir.path()).unwrap().permissions();
+    fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o500)).unwrap();
+    // Privileged test users may still have write access. Exercise a
+    // missing parent in that case so failure and cleanup are still checked.
+    let output = match tempfile::tempfile_in(dir.path()) {
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => dst,
+        Ok(_) => dir.path().join("missing/payload"),
+        Err(e) => panic!("unexpected directory probe error: {e}"),
+    };
+    let result = cli()
+        .args(["decode", "-"])
+        .arg(&output)
+        .write_stdin("1. a3 a5 *")
+        .assert();
+    fs::set_permissions(dir.path(), original).unwrap();
+    result.code(1);
+    assert!(!output.exists());
+    assert_eq!(dir.path().read_dir().unwrap().count(), 0);
+}

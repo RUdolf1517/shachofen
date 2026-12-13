@@ -1,9 +1,19 @@
 name: Extended v0 checks
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  push:
+    branches: ['validation/v1/**']
 permissions:
   contents: read
 jobs:
+  # Never start the long-running matrix on an ordinary branch update.
+  requested:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, '[validate-v1]')
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Validating $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
   fuzz:
+    needs: requested
     strategy:
       fail-fast: false
       matrix:
@@ -12,23 +22,25 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - run: rustup toolchain install nightly --profile minimal
-      - run: cargo +nightly install cargo-fuzz --locked
+      - run: cargo +nightly install cargo-fuzz --version 0.13.2 --locked
       - run: |
           mkdir -p fuzz/corpus/${{ matrix.target }}
           cp tests/fixtures/*.pgn tests/fixtures/pgn/*.pgn fuzz/corpus/${{ matrix.target }}/
-          cargo +nightly fuzz run ${{ matrix.target }} -- -max_total_time=14400
+          cargo +nightly fuzz run ${{ matrix.target }} -- -max_total_time=14400 -print_final_stats=1
+          echo "Completed 4 hours for ${{ matrix.target }}, shard ${{ matrix.shard }}" >> "$GITHUB_STEP_SUMMARY"
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: crashes-${{ matrix.target }}-${{ matrix.shard }}
           path: fuzz/artifacts
   compatibility:
+    needs: requested
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - run: python -m pip install -r tools/requirements-oracle.txt
@@ -41,9 +53,10 @@ jobs:
         shell: bash
       - run: python tools/measure.py target/release/shachofen --mib 100
   memory:
+    needs: requested
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - run: cargo build --release --locked
       - name: Check streaming recovery and peak RSS for 1 GiB
         shell: bash
@@ -52,13 +65,15 @@ jobs:
           /usr/bin/time -f %M -o encode.rss target/release/shachofen encode payload - |
             /usr/bin/time -f %M -o decode.rss target/release/shachofen decode - - |
             cmp payload -
-          cat encode.rss decode.rss
+          echo "Verified 1 GiB byte for byte" >> "$GITHUB_STEP_SUMMARY"
+          echo "Peak RSS in KiB for encoder and decoder: $(cat encode.rss), $(cat decode.rss)" | tee -a "$GITHUB_STEP_SUMMARY"
           test "$(cat encode.rss)" -lt 32768
           test "$(cat decode.rss)" -lt 32768
   dependencies:
+    needs: requested
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - run: rustup toolchain install stable --profile minimal
       - run: cargo +stable install --locked cargo-audit --version 0.23.0
       - run: cargo +stable install --locked cargo-deny --version 0.22.3

@@ -1,6 +1,6 @@
 # Documentation
 
-Project documentation for **Shachofen** (Chess Encryption).
+Project documentation for **Shachofen**, a file-to-PGN codec.
 
 | Document | What it covers |
 |----------|----------------|
@@ -24,7 +24,7 @@ Project documentation for **Shachofen** (Chess Encryption).
 2. **Implementing the Rust port:** [format-v0.md](format-v0.md) first; it is the
    contract. Then follow the milestones in [roadmap.md](roadmap.md) and check
    the release gate in [v1-criteria.md](v1-criteria.md).
-3. **Using the current tool:** see [`legacy/README.md`](../legacy/README.md).
+3. **Using the Rust CLI:** see [installation and examples](../README.md#rust-development-build).
 4. **Contributing or reporting a vulnerability:** [CONTRIBUTING.md](../CONTRIBUTING.md)
    and [SECURITY.md](../SECURITY.md).
 5. **Checking what changed:** [CHANGELOG.md](../CHANGELOG.md).
@@ -38,9 +38,8 @@ the **format version** (`v0`, `v2`, …) is independent of the **release line**
 - **Generation 0 — Python, format v0:** frozen, archived in
   [`legacy/`](../legacy), used as the compatibility oracle. There is no SemVer
   release line; it is tagged `legacy-v0`.
-- **1.x (Rust, format v0):** planned. No Rust code exists yet; the roadmap is
-  the source of truth for the rewrite and
-  [v1-criteria.md](v1-criteria.md) defines when it is done.
+- **1.x (Rust, format v0):** development builds support encode, decode and
+  inspect. [v1-criteria.md](v1-criteria.md) records remaining release checks.
 - **2.x / format v2 (encrypted):** design only. AEAD, container header,
   arithmetic coding and erasure coding are specified in
   [roadmap.md §13](roadmap.md#13-format-v2--encrypted-authenticated-error-corrected-post-10).

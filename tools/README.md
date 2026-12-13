@@ -53,8 +53,14 @@ for t in decode pgn; do
 done
 ```
 
-The manual Extended v0 checks workflow also offers six independent four-hour
-jobs per target, a 1 GiB streaming test and a larger compatibility suite.
+Start **Extended v0 checks** manually from Actions, or push a commit whose
+subject starts with `[validate-v1]` to a branch under `validation/v1/`.
+Ordinary PR updates do not start these long jobs. The workflow runs six
+independent four-hour jobs per target (24 aggregate hours each), a 1 GiB
+streaming comparison with separate peak RSS limits, dependency checks and
+the larger compatibility suite. Check the commit SHA in the run summary
+before recording results. An interrupted shard needs a full rerun.
+The separate 24-hour commands above exercise uninterrupted sessions.
 
 ## Dependency checks
 
@@ -64,6 +70,21 @@ The current graph pulls two versions each of windows-sys and windows-link
 through separate upstream packages. Keep duplicate warnings visible until
 the upstream version requirements converge. Review the paths with
 `cargo tree --locked --target all --duplicates`.
+
+## M2 branch coverage
+
+```sh
+rustup toolchain install nightly --profile minimal --component llvm-tools-preview
+bash tools/bit-coverage.sh
+```
+
+The check runs the `bit_stream` integration test, then uses LLVM's branch
+summary for `bits.rs` alone. Memory and failing streams share the same
+trait-object adapters so every branch is exercised on the same generic
+instantiation. The suite checks all 18,432 offset/width/value combinations
+for widths 0–8 and rejects widths 9–255 without advancing either cursor.
+The check fails on missing coverage data or any uncovered branch. Normal
+workspace tests still run separately on the pinned and stable toolchains.
 
 ## Candidate verification
 
