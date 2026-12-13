@@ -2,7 +2,7 @@
 //! The caller owns the complete encrypted archive. No plaintext is released
 //! until all groups have passed authentication.
 use super::{Chunk, Credential, GLOBAL, Header, LOCAL, Profile, Suite, TAG, auth, invalid, seal};
-use reed_solomon_erasure::galois_8::ReedSolomon;
+use erase::galois_8::ReedSolomon;
 use std::io::{self, Read, Write};
 use zeroize::Zeroizing;
 
@@ -269,6 +269,50 @@ pub fn record_lengths(
     sizes.extend(p.records().map(|c| LOCAL + c.length as usize + TAG));
     sizes.resize(total, 2 * LOCAL + p.header.size as usize + TAG);
     Ok(sizes)
+}
+
+/// Structural checks only. The CRC does not cover the AEAD tag.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    Missing,
+    Invalid,
+    ValidCrc,
+}
+
+impl Archive {
+    pub fn inspect(&self, limit: u64) -> io::Result<Vec<Status>> {
+        let sizes = record_lengths(&self.global, limit, self.records.len())?;
+        if sizes.len() != self.records.len() {
+            return Err(auth());
+        }
+        let n = Profile::fields(&self.global, limit, self.global[7])?
+            .header
+            .count
+            .max(1) as usize;
+        Ok(sizes
+            .into_iter()
+            .enumerate()
+            .map(|(i, size)| {
+                let Some(r) = &self.records[i] else {
+                    return Status::Missing;
+                };
+                if r.len() != size {
+                    return Status::Invalid;
+                }
+                let end = if i < n { size - TAG } else { size };
+                let chunk = Chunk {
+                    index: i as u32,
+                    offset: 0,
+                    length: (end - LOCAL) as u32,
+                };
+                if r[..LOCAL] == chunk.bytes(&r[LOCAL..end]) {
+                    Status::ValidCrc
+                } else {
+                    Status::Invalid
+                }
+            })
+            .collect())
+    }
 }
 
 #[cfg(test)]

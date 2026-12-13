@@ -843,7 +843,9 @@ Rules:
 
 ### 13.10 v2 milestones
 
-See the [internal M0–M2 container drafts](format-v2.md) for wire details and open review questions.
+M0–M4 have [internal implementations](format-v2.md). M5 is in progress.
+The [review guide](v2-review.md) describes the experimental CLI, verification
+commands, deviations and remaining release gates. External review is pending.
 
 | ID | Milestone | Deliverable | Estimate |
 |----|-----------|-------------|---------:|

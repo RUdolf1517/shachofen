@@ -5,7 +5,7 @@ The plaintext profile uses 0x82. See [encrypted draft 0x83](#encrypted-draft-0x8
 ## Plaintext draft 0x82
 This is the V2-M0/M1 experiment from [the roadmap](roadmap.md#13-format-v2--encrypted-authenticated-error-corrected-post-10).
 It operates on binary streams before conversion to chess games. The unpublished
-`shachofen-v2` crate is deliberately absent from the CLI dependency graph.
+`shachofen-v2` crate is deliberately absent from the default CLI build.
 **Every byte is public and replaceable. Use synthetic data only.** No release
 reader should accept this draft as format 2.
 
@@ -66,7 +66,7 @@ and extra records fail full decoding. Header::chunks computes the table lazily.
 read_chunk checks only the selected record and global header. It can recover
 an intact record even if another record has been overwritten in place.
 
-## Review before extending the draft
+## Original M1 review questions (see later profiles below)
 
 - Version 2 stays reserved. The v0 parser rejects a Shachofen tag other than
   "0", including in later games. Without the tag, v1 cannot identify arbitrary
@@ -111,7 +111,7 @@ The fuzz target requires accepted streams to re-encode byte for byte.
 Experimental binary API in `shachofen_v2::encrypted`. Use synthetic inputs.
 No independent security review, password prompt, release reader,
 padding or compression is available. See draft 0x84 below for ECC and PGN. The profiles are disjoint and never
-retry each other. The 1.x CLI has no dependency on this crate.
+retry each other. The default CLI build excludes this crate.
 
 ### Encoding
 
@@ -182,8 +182,8 @@ no output. Password verification is exercised separately in deterministic tests.
 ## Erasure-coded draft 0x84
 
 This internal profile combines M2 encrypted records with the [M3 chess
-carrier](carrier-v2.md). Use synthetic data only. It has no CLI or release
-compatibility guarantee.
+carrier](carrier-v2.md). Use synthetic data only. The [experimental CLI](v2-review.md) is available behind a build feature.
+There is no release compatibility guarantee.
 
 ### Layout
 
@@ -202,7 +202,7 @@ Each shard has S + 36 bytes, with S the configured plaintext chunk size.
 A data shard contains its local header, ciphertext and tag, then implicit
 zeros. Fill unused slots in the last group with known all-zero shards.
 Never transmit those slots. Encode systematically over GF(256) with modulus
-0x11d using reed-solomon-erasure 6. The generator is a Vandermonde matrix
+0x11d using erase 4. The generator is a Vandermonde matrix
 with rows evaluated at 0 through k+m−1 multiplied on the right by the inverse
 of its top k rows. Each parity record has a 20-byte local header with both
 lengths equal to S + 36 and standard CRCs, followed by the parity shard.

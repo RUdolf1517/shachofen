@@ -7,6 +7,6 @@ license.workspace = true
 publish = false
 
 [dependencies]
-shachofen-core = { path = "../shachofen-core" }
+shachofen-core = { path = "../shachofen-core", version = "1.0.0-dev.0" }
 cozy-chess = "0.3.4"
-shachofen-v2 = { path = "../shachofen-v2" }
+shachofen-v2 = { path = "../shachofen-v2", version = "0.0.0" }

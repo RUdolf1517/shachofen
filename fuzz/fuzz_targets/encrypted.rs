@@ -1,6 +1,6 @@
 #![no_main]
 use libfuzzer_sys::fuzz_target;
-use shachofen_v2::encrypted::{decrypt, Credential};
+use shachofen_v2::encrypted::{Credential, decrypt};
 
 fuzz_target!(|wire: &[u8]| {
     let key = Credential::read_key(&(0..32).collect::<Vec<u8>>()[..]).unwrap();

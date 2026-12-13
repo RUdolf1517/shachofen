@@ -10,6 +10,8 @@ back losslessly.
 >
 > Rust encode and decode are available in development builds. See **[`docs/roadmap.md`](docs/roadmap.md)**.
 
+> The [experimental v2 CLI](docs/v2-review.md) requires the `v2-draft` build feature. Use synthetic data only. Independent review is pending.
+
 ### Versioning at a glance
 
 | Generation | Implementation | Format(s) | Release line |
