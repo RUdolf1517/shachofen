@@ -1,4 +1,5 @@
 [licenses]
+exceptions = [{ name = "subtle", version = "=2.6.1", allow = ["BSD-3-Clause"] }]
 allow = ["MIT", "Apache-2.0", "Unicode-3.0"]
 
 [sources]

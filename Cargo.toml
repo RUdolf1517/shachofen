@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/shachofen-core", "crates/shachofen-cli", "crates/shachofen-v2"]
+members = ["crates/shachofen-core", "crates/shachofen-cli", "crates/shachofen-v2", "crates/shachofen-carrier"]
 resolver = "3"
 
 [workspace.package]

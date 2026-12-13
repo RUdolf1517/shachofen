@@ -11,9 +11,22 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
+#[cfg(feature = "v2-draft")]
+mod draft;
+#[cfg(feature = "v2-draft")]
+const VERSION: &str = concat!(
+    env!("CARGO_PKG_VERSION"),
+    " format v0 + experimental v2 ",
+    env!("REV")
+);
+#[cfg(not(feature = "v2-draft"))]
+const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), " format v0 ", env!("REV"));
+#[cfg(feature = "v2-draft")]
+const HELP: &str = "Experimental v2, synthetic data only. Lost keys cannot be recovered.\nUse --format v2 explicitly. Auto accepts marked v2 input only. v0 is the default and provides no security.\nExit codes: 0 success, 1 I/O, 2 usage, 3 format, 4 illegal move, 5 authentication failed, 6 unrecoverable erasures, 7 invalid key.";
+#[cfg(not(feature = "v2-draft"))]
 const HELP: &str = "Format v0 provides no confidentiality or integrity.\nExamples:\n  shachofen encode data.bin data.pgn\n  shachofen decode data.pgn -\nExit codes: 0 success, 1 I/O, 2 usage, 3 invalid PGN or format, 4 illegal move.";
 #[derive(Parser)]
-#[command(name="shachofen",version=concat!(env!("CARGO_PKG_VERSION")," format v0 ",env!("REV")),propagate_version=true,after_help=HELP)]
+#[command(name="shachofen",version=VERSION,propagate_version=true,after_help=HELP)]
 struct Cli {
     #[command(subcommand)]
     command: Action,
@@ -22,7 +35,15 @@ struct Cli {
 enum Action {
     /// Count games, moves and recovered v0 payload bits without saving the payload.
     #[command(after_help=HELP)]
-    Inspect { input: PathBuf },
+    Inspect {
+        input: PathBuf,
+        #[cfg(feature = "v2-draft")]
+        #[command(flatten)]
+        draft: draft::Options,
+        #[cfg(feature = "v2-draft")]
+        #[arg(long, default_value = "v0")]
+        format: String,
+    },
     /// Convert bytes to chess games.
     #[command(after_help=HELP)]
     Encode(Paths),
@@ -51,7 +72,10 @@ struct Paths {
     /// Report game, move and byte counts on stderr.
     #[arg(long)]
     stats: bool,
-    /// Only v0 is supported.
+    #[cfg(feature = "v2-draft")]
+    #[command(flatten)]
+    draft: draft::Options,
+    /// Default v0. Experimental builds also accept v2 and auto (read only).
     #[arg(long, default_value = "v0")]
     format: String,
 }
@@ -62,9 +86,9 @@ fn open_input(path: &std::path::Path) -> io::Result<Box<dyn Read>> {
         Ok(Box::new(File::open(path)?))
     }
 }
-fn run() -> Result<(), Error> {
-    let (args, mode) = match Cli::parse().command {
-        Action::Inspect { input } => {
+fn run(cli: Cli) -> Result<(), Error> {
+    let (args, mode) = match cli.command {
+        Action::Inspect { input, .. } => {
             let stats = decode(open_input(&input)?, io::sink(), &DecodeOptions::default())?;
             writeln!(
                 io::stdout().lock(),
@@ -114,8 +138,24 @@ fn run() -> Result<(), Error> {
             },
         ),
     };
-    let stats = if args.output.as_os_str() == "-" {
-        convert(&mut io::stdout().lock())?
+    let stats = output(&args, convert)?;
+    if progress.is_some() {
+        eprintln!()
+    }
+    if args.stats && !args.quiet {
+        eprintln!(
+            "games={} moves={} bytes_in={} bytes_out={}",
+            stats.games, stats.moves, stats.bytes_in, stats.bytes_out
+        );
+    }
+    Ok(())
+}
+fn output<T, E: From<io::Error>>(
+    args: &Paths,
+    convert: impl FnOnce(&mut dyn Write) -> Result<T, E>,
+) -> Result<T, E> {
+    if args.output.as_os_str() == "-" {
+        convert(&mut io::stdout().lock())
     } else {
         if !args.force && args.output.try_exists()? {
             return Err(io::Error::new(
@@ -138,21 +178,22 @@ fn run() -> Result<(), Error> {
             tmp.persist_noclobber(&args.output)
         }
         .map_err(|e| e.error)?;
-        stats
-    };
-    if progress.is_some() {
-        eprintln!()
+        Ok(stats)
     }
-    if args.stats && !args.quiet {
-        eprintln!(
-            "games={} moves={} bytes_in={} bytes_out={}",
-            stats.games, stats.moves, stats.bytes_in, stats.bytes_out
-        );
-    }
-    Ok(())
 }
 fn main() -> ExitCode {
-    match run() {
+    let cli = Cli::parse();
+    #[cfg(feature = "v2-draft")]
+    if let Some(result) = draft::dispatch(&cli.command) {
+        return match result {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("shachofen: {}", e.1);
+                ExitCode::from(e.0)
+            }
+        };
+    }
+    match run(cli) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("shachofen: {e}");

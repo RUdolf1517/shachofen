@@ -58,6 +58,7 @@ fn usage() {
     cli().arg("--help").assert().success();
     cli().arg("--version").assert().success();
     cli().arg("encode").assert().code(2);
+    #[cfg(not(feature = "v2-draft"))]
     cli()
         .args(["encode", "--format", "v2", "-", "-"])
         .assert()
