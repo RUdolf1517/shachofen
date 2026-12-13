@@ -1,5 +1,14 @@
 name: Build candidate archives
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'crates/**'
+      - 'Cargo.*'
+      - 'rust-toolchain.toml'
+      - 'tools/check_candidate.py'
+      - 'tests/fixtures/**'
+      - '.github/workflows/candidates.yml'
 permissions:
   contents: read
 jobs:
@@ -25,8 +34,8 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - run: rustup target add "$TARGET"
@@ -42,7 +51,7 @@ jobs:
           tar -xzf "shachofen-$TARGET.tar.gz" -C unpacked
           python tools/check_candidate.py "unpacked/$exe"
           python -c 'import hashlib,glob; p=glob.glob("shachofen-*.tar.gz")[0]; print(hashlib.sha256(open(p,"rb").read()).hexdigest(),p,sep="  ")' > "shachofen-$TARGET.tar.gz.sha256"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: shachofen-${{ matrix.target }}
           path: shachofen-*.tar.gz*
