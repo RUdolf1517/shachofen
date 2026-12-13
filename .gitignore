@@ -10,7 +10,8 @@ venv/
 *.pdb
 
 # Generated payloads and local scratch files
-output.pgn
+*.pgn
+!/tests/fixtures/**/*.pgn
 *.decoded
 *.recovered
 
@@ -23,3 +24,7 @@ config.json
 temp
 public
 media
+
+/fuzz/target/
+/fuzz/artifacts/
+/fuzz/corpus/
