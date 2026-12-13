@@ -193,14 +193,16 @@ impl Archive {
                 }));
             }
             shards.resize_with(k, || Some(vec![0; block]));
-            for i in n + group * m..n + (group + 1) * m {
+            let first = n + group * m;
+            for (offset, record) in self.records[first..first + m].iter().enumerate() {
+                let i = first + offset;
                 let mut buf = vec![0; block];
                 let c = Chunk {
                     index: i as u32,
                     offset: 0,
                     length: block as u32,
                 };
-                if self.records[i].as_deref().is_some_and(|r| {
+                if record.as_deref().is_some_and(|r| {
                     r.len() == LOCAL + block && crate::verify_record(r, c, &mut buf).is_ok()
                 }) {
                     shards.push(Some(buf));
