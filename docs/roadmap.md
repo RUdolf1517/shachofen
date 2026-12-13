@@ -841,6 +841,8 @@ Rules:
 
 ### 13.10 v2 milestones
 
+See the [internal M0/M1 container draft](format-v2.md) for wire details and open review questions.
+
 | ID | Milestone | Deliverable | Estimate |
 |----|-----------|-------------|---------:|
 | V2-M0 | Spec + threat model | this section expanded into `docs/format-v2.md`, test vectors, wire-format review | 2 d |
