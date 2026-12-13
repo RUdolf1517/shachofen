@@ -9,8 +9,8 @@ specification and design documents linked below.
 > and the Rust development build — is a steganographic **encoding**, not
 > encryption. It has no key, no confidentiality and no integrity protection.
 > "Anyone who knows the scheme can decode a v0 PGN" is a documented property,
-> not a vulnerability. Authenticated encryption is planned only for format v2;
-> see [`docs/roadmap.md`](docs/roadmap.md#13-format-v2--encrypted-authenticated-error-corrected-post-10).
+> not a vulnerability. Authenticated encryption is experimental behind `v2-draft` (synthetic data only).
+> See [draft scope](docs/v2-review.md) and [key handling](docs/key-management.md).
 
 ## Supported versions
 
@@ -18,7 +18,7 @@ Security reports are investigated against:
 
 | Line | Format(s) | Status |
 |------|-----------|--------|
-| `main` | v0, v2 (when it lands) | development branch; fixes land here first |
+| `main` | v0, experimental v2 | development branch; fixes land here first |
 | latest `2.x` release | v0 + v2 | supported once released |
 | latest `1.x` release | v0 | supported once released |
 | Python reference in [`legacy/`](legacy) | v0 | frozen; see below |
@@ -58,7 +58,7 @@ to the investigation; a minimal, non-sensitive reproducer is preferred.
 ## Scope
 
 Reports about any default or opt-in Shachofen feature are welcome. This includes
-the frozen Python tool, the Rust development build, and the proposed v2 format.
+the frozen Python tool, the Rust development build, and the experimental v2 profiles.
 
 ### Format v0 / 1.x (encoding only)
 
@@ -76,11 +76,12 @@ Security-relevant examples:
 
 ### v2 (encrypted format)
 
-Once v2 exists, security-relevant examples also include:
+The [draft threat model](docs/threat-model.md) covers the experimental CLI.
+Examples of relevant reports include the following.
 
-- nonce reuse, predictable nonces, or a nonce derived from attacker-controlled
-  data;
-- weak or incorrect key derivation (Argon2id parameters, salt handling);
+- reuse of a nonce under the same file key, repeated file salts or failure
+  to separate key contexts. The per-record counter is intentionally public.
+- weak or incorrect key derivation (Argon2id, HKDF context or salt handling);
 - AEAD misuse, missing associated data, or authentication bypass;
 - accepting a modified, reordered, duplicated or truncated chunk as valid;
 - a downgrade from v2 to v0 or to a weaker cipher suite;
@@ -148,8 +149,7 @@ coordinated disclosure.
 
 - [Format v0 specification](docs/format-v0.md) — the current bit format and
   its known quirks.
-- [Rust rewrite roadmap](docs/roadmap.md) — the 1.x plan and the v2 security
-  design (AEAD, header, arithmetic coding, erasure coding).
+- [Cryptographic decisions](docs/crypto-design.md) and [draft specification](docs/format-v2.md).
 - [Contributing](CONTRIBUTING.md) — development, testing and review rules.
 - [Current architecture audit](docs/architecture.md) — what v0 does and does
   not protect.

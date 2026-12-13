@@ -45,7 +45,7 @@ with a seeded corpus. Run each command separately for the full duration.
 
 ```sh
 rustup toolchain install nightly --profile minimal
-cargo +nightly install cargo-fuzz --locked
+cargo +nightly install cargo-fuzz --version 0.13.2 --locked
 for t in decode pgn; do
   mkdir -p "fuzz/corpus/$t"
   cp tests/fixtures/*.pgn tests/fixtures/pgn/*.pgn "fuzz/corpus/$t/"
@@ -61,10 +61,13 @@ streaming comparison with separate peak RSS limits, dependency checks and
 the larger compatibility suite. Check the commit SHA in the run summary
 before recording results. An interrupted shard needs a full rerun.
 The separate 24-hour commands above exercise uninterrupted sessions.
+Run the four draft targets separately. See the [evidence
+procedure](../docs/fuzzing.md) and [profile measurements](../docs/benchmarks.md).
 
 ## Dependency checks
 
 The extended workflow runs `cargo audit` and `cargo deny --locked check`.
+Also run `cargo audit -f fuzz/Cargo.lock` and `cargo deny --all-features --locked check` locally.
 Use the locked dependency graph when reviewing new licences and sources.
 The current graph pulls two versions each of windows-sys and windows-link
 through separate upstream packages. Keep duplicate warnings visible until
@@ -95,4 +98,4 @@ overwrite refusal and preservation after a failed forced replacement.
 It also records the median and maximum time to the first stdout byte over
 ten processes for each direction using the 895-byte PNG. These timings
 include process startup. The candidate workflow tests the executable
-extracted from the archive before uploading it.
+extracted from the archive before uploading it. See [packaging and inventory](../docs/release-process.md) for reproduction.

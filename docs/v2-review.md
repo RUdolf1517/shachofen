@@ -1,14 +1,16 @@
 # Experimental v2 review guide
 
+See the [independent review brief](crypto-audit.md) for scope and evidence.
+See [v2 acceptance criteria](v2-criteria.md) for the release decision.
+
 **Synthetic data only.** This is an unpublished M5 build. The default CLI
-still supports v0 alone. The feature exposes the [0x83–0x86 profiles](format-v2.md)
+still supports v0 alone. The feature exposes the [0x87–0x8A profiles](format-v2.md)
 and [chess carrier](carrier-v2.md). Draft bytes may change. The stable wire
 version 2 is reserved pending independent review.
 
 ## Reproduce a round trip
 
-Run these commands from the repository root in a fresh test directory within
-the checkout or choose unused paths. Use a disposable 32-byte binary key. Building the draft requires a C compiler for Zstd.
+Run from the repository root. The example creates a private scratch directory. Use a disposable 32-byte binary key. Building the draft requires a C compiler for Zstd.
 
 ```sh
 cargo build --locked -p shachofen-cli --features v2-draft
@@ -66,11 +68,13 @@ malformed tail from releasing partial output, even on stdout.
 Automatic cleanup does not guarantee physical erasure. Budget disk space
 for input, parity, repairs and output. File output is atomic. Discard stdout
 if a command fails. The header exposes stored length and group layout.
-Changing game
-formatting can invalidate a segment. ECC can repair a bounded number of
+Changing game formatting can invalidate a segment. ECC can repair a bounded number of
 erasures but cannot prevent deletion, replay or denial of service.
 
 ## Verification
+
+Install [review tools](../CONTRIBUTING.md#rust-workspace) and follow the
+[vector](test-vectors.md) and [fuzzing](fuzzing.md) procedures.
 
 ```sh
 cargo fmt --all --check
@@ -80,10 +84,9 @@ cargo clippy --locked --workspace --all-features --all-targets -- -D warnings
 cargo audit
 cargo audit -f fuzz/Cargo.lock
 cargo deny --all-features --locked check
-mkdir -p fuzz/corpus/carrier
-cp crates/shachofen-carrier/tests/vector.pgn fuzz/corpus/carrier/
+set -e
 for target in container encrypted carrier ecc; do
-  cargo +nightly fuzz run "$target" -- -max_total_time=60
+  bash tools/fuzz-review.sh "$target" 60
 done
 ```
 

@@ -1,6 +1,18 @@
 # Format v2 — internal container drafts
 
-The plaintext profile uses 0x82. See [encrypted draft 0x83](#encrypted-draft-0x83) for M2.
+Use synthetic data only. This specification governs the following unpublished
+profiles. Pair it with the [carrier specification](carrier-v2.md) for PGN.
+
+| ID | Purpose | Flags | Public CLI |
+|---|---|---|---|
+| 0x82 | Plaintext binary prototype | 0 | No |
+| [0x87](#encrypted-draft-0x87) | Encrypted data | 1 | Draft, ECC disabled |
+| [0x88](#erasure-coded-draft-0x88) | Encrypted data with parity | 3 | Draft default for explicit v2 |
+| [0x89](#compressed-drafts-0x89-and-0x8a) | Compressed encrypted data | 5 | Draft, compression and no ECC |
+| [0x8A](#compressed-drafts-0x89-and-0x8a) | Compressed encrypted data with parity | 7 | Draft, compression and ECC |
+
+See [vectors](test-vectors.md) and [migration](user-guide.md#compatibility-and-migration).
+The rules through the plaintext checks apply to 0x82 unless inherited below.
 
 ## Plaintext draft 0x82
 This is the V2-M0/M1 experiment from [the roadmap](roadmap.md#13-format-v2--encrypted-authenticated-error-corrected-post-10).
@@ -9,7 +21,7 @@ It operates on binary streams before conversion to chess games. The unpublished
 **Every byte is public and replaceable. Use synthetic data only.** No release
 reader should accept this draft as format 2.
 
-## Trust boundaries
+### Trust boundaries
 
 Assume a reader receives arbitrary bytes from an adversary who can remove,
 reorder or rewrite any record and recompute all checksums. The current checks
@@ -20,12 +32,12 @@ Do not publish streamed output before success. A later error can leave a
 verified prefix in the destination. Use a disposable destination and commit
 only after successful decode, flush and close.
 
-The future encrypted profile targets confidentiality and modification detection
-against a party without the key. It assumes trusted endpoints and randomness.
-It cannot conceal the presence of the carrier, timing, game count or approximate
+The encrypted profiles target confidentiality and modification detection
+against a party without the key. They assume trusted endpoints and randomness.
+They cannot conceal the presence of the carrier, timing, game count or approximate
 length. Key compromise and loss have no recovery mechanism in this design.
 
-## Canonical byte stream
+### Canonical byte stream
 
 All integers are unsigned little-endian. A stream contains one 64-byte header,
 exactly N consecutive records, then EOF. No alignment or trailer. CRC32C uses
@@ -66,27 +78,15 @@ and extra records fail full decoding. Header::chunks computes the table lazily.
 read_chunk checks only the selected record and global header. It can recover
 an intact record even if another record has been overwritten in place.
 
-## Original M1 review questions (see later profiles below)
+### Profile boundaries
 
-- Version 2 stays reserved. The v0 parser rejects a Shachofen tag other than
-  "0", including in later games. Without the tag, v1 cannot identify arbitrary
-  v2 games. A future explicit v2 request must never retry as v0.
-- M2 needs a distinct profile. Bind the global and record headers to the AEAD
-  tag. Specify how to obtain the ciphertext CRC before finalizing associated
-  data without encrypting twice with the same nonce. Resolve nonce byte order,
-  counter limits and KDF resource limits with independent vectors.
-- The empty M1 stream has no record to authenticate its header. Define an
-  authenticated empty representation before enabling encryption.
-- M3 must define exact segment termination and game boundaries. M4 must define
-  parity indices, final group padding and how to locate missing records.
-  The fixed offsets above apply only to this binary draft.
-- Compression changes the relation between the two lengths. Define per-record
-  decompression limits before assigning a compressed profile. Padding cannot
-  hide the exact length if L remains visible.
-- Wire review and external cryptographic review remain open. No draft bytes
-  are promised to survive the transition to a released reader.
+Only 0x82 uses these plaintext offsets and the record-free empty encoding.
+The encrypted profiles below define their own authenticated empty record,
+key schedule and length rules. Wire review is pending. The [carrier](carrier-v2.md)
+defines game boundaries. See [migration](user-guide.md#compatibility-and-migration)
+before switching builds.
 
-## Reproducible checks
+### Reproducible checks
 
 The three hex lines encode empty input, ASCII `123456789` and bytes 00 through
 0f at default size. The Python generator uses a bitwise CRC independent of the
@@ -106,12 +106,12 @@ cargo +nightly fuzz run container -- -max_total_time=30
 
 The fuzz target requires accepted streams to re-encode byte for byte.
 
-## Encrypted draft 0x83
+## Encrypted draft 0x87
 
 Experimental binary API in `shachofen_v2::encrypted`. Use synthetic inputs.
-No independent security review, password prompt, release reader,
-padding or compression is available. See draft 0x84 below for ECC and PGN. The profiles are disjoint and never
-retry each other. The default CLI build excludes this crate.
+External review is pending. Profile 0x87 has no parity or compression.
+The optional CLI supports password prompts and the four encrypted profiles.
+Readers reject unrecognized profiles without fallback.
 
 ### Encoding
 
@@ -119,13 +119,12 @@ Use the M1 little-endian layout and CRC32C conventions with these changes.
 
 | Global offset | Value |
 |---:|---|
-| 4 | 0x83 |
+| 4 | 0x87 |
 | 5 | 1 (encrypted only) |
 | 6 | 1 for ChaCha20-Poly1305 by default, 2 for AES-256-GCM |
 | 7 | 0 for a raw 32-byte key, 1 for Argon2id |
 | 12 | max(1, ceil(L / S)) |
-| 32 | 16 zero bytes for raw keys, otherwise fresh random salt |
-| 48 | fresh random 12-byte base nonce |
+| 32 | 28 fresh random bytes of file salt for both credential types |
 
 Password input is a nonempty byte string with no normalization or trimming.
 Argon2id v19 uses 65536 KiB, three iterations, one lane and a 32-byte result.
@@ -137,18 +136,38 @@ Each record stores the 20-byte local header, B ciphertext bytes and a detached
 record with index and lengths zero, authenticating the global header even when
 there is no plaintext. The record offset is 64 + i × (36 + S).
 
-The nonce is the low 96 bits of the little-endian base plus the unsigned
-record index, serialized little-endian. The public encoder obtains randomness
-from the operating system on every invocation and propagates generator failure.
-It has no caller-supplied nonce option. Random bases cannot guarantee disjoint
-counter ranges across files under a reused raw key. Per-key usage limits and
-per-file subkey separation remain open review items before release.
+### File key and counter
+
+Drafts 0x87–0x8A retire 0x83–0x86. Readers reject the previous versions
+without fallback. Recover old synthetic data with its original build before
+re-encoding. The 64-byte header and record sizes are unchanged.
+
+Obtain the entire 28-byte salt from the OS for each encode and abort on
+RNG failure. Use the raw key or the Argon2id result as input key material.
+Argon2id uses the first 16 bytes of the file salt. Run both extract and
+expand from [RFC 5869](https://www.rfc-editor.org/rfc/rfc5869.html) once
+per file after finalizing the layout, with half-open byte ranges below.
+
+```text
+PRK = HKDF-Extract-SHA256(global[32..60], input_key_material)
+info = ASCII("Shachofen/v2/file-key") || global[4..8]
+file_key = HKDF-Expand-SHA256(PRK, info, 32)
+nonce_i = LE32(i) || eight zero bytes
+```
+
+The label has no terminator. The four context bytes are profile, flags,
+suite and credential type. Index data records from zero across the entire
+file, including the empty record. Never restart at a group boundary.
+Parity consumes no nonce. Treat the derived key as single-file only.
+For F independent uniform salts the probability of a repeated salt is at
+most F(F−1)/2^225. This bound excludes RNG rollback, derived-key collisions
+and AEAD usage limits. Review these separately before release.
 
 ### Associated data and verification
 
 For both suites, AAD is the full 64-byte global header including its checksum,
 then the first 12 bytes of the record header, then eight zero bytes.
-This draft amends roadmap §13.3 to break a dependency cycle. The ciphertext
+This breaks a dependency cycle. The ciphertext
 CRC is only available after encryption. Canonicalizing both local checksum
 fields avoids a second encryption with the same nonce. Store the real CRC32C
 of the ciphertext (excluding the tag), then compute the header CRC as in M1.
@@ -162,7 +181,7 @@ full resident ciphertext image and two AEAD passes. Temporary plaintext
 buffers, owned credentials, derived key storage and the Argon2 workspace are
 zeroized on normal drop. Callers own their input and output buffers and must
 stage output for I/O failures. No guarantee covers process aborts or other
-copies. A future streaming reader needs a separate transactional destination.
+copies or dependency-owned state.
 
 ### Reproduction
 
@@ -171,6 +190,7 @@ The fixtures include empty and nonempty ChaCha20-Poly1305, AES-256-GCM and a
 passphrase case. The generator uses deterministic synthetic randomness only.
 
 ```sh
+python tools/v2_encrypted_vectors.py --tags | diff - crates/shachofen-v2/tests/multirecord.hex
 python tools/v2_encrypted_vectors.py | diff - crates/shachofen-v2/tests/encrypted.hex
 cargo test --locked -p shachofen-v2
 cargo +nightly fuzz run encrypted -- -max_total_time=30
@@ -179,19 +199,19 @@ cargo +nightly fuzz run encrypted -- -max_total_time=30
 The fuzz target uses a public test key and checks that rejected inputs produce
 no output. Password verification is exercised separately in deterministic tests.
 
-## Erasure-coded draft 0x84
+## Erasure-coded draft 0x88
 
-This internal profile combines M2 encrypted records with the [M3 chess
+This internal profile combines encrypted records with the [M3 chess
 carrier](carrier-v2.md). Use synthetic data only. The [experimental CLI](v2-review.md) is available behind a build feature.
 There is no release compatibility guarantee.
 
 ### Layout
 
-Start with the 0x83 encrypted layout. Set byte 4 to 0x84, byte 5 to 3
+Start with the 0x87 encrypted layout. Set byte 4 to 0x88, byte 5 to 3
 (encryption and ECC), little-endian u32 at offset 24 to k (1 through 16)
 and offset 28 to m (1 through 8). Recompute the global checksum before
 encrypting. This binds the group parameters to every data tag. Defaults
-are k = 8, m = 2. Selecting zero parity emits unmodified 0x83.
+are k = 8, m = 2. Selecting zero parity emits unmodified 0x87.
 
 N counts data records including the authenticated empty record. Store all N
 data records first. Append m parity records for every group of k data records.
@@ -256,12 +276,12 @@ calculation, partial groups, multiple groups, valid-CRC forged parity, PGN
 loss and rejection without output. The fuzz harness mutates a synthetic
 encrypted archive and checks for exact recovery or an empty destination.
 
-## Compressed drafts 0x85 and 0x86
+## Compressed drafts 0x89 and 0x8A
 
-The optional CLI flag `--compress` selects 0x85 (flags 5, no parity) or
-0x86 (flags 7, with parity). They inherit 0x83 and 0x84 respectively, with
+The optional CLI flag `--compress` selects 0x89 (flags 5, no parity) or
+0x8A (flags 7, with parity). They inherit 0x87 and 0x88 respectively, with
 flag bit 2 set before computing the header CRC and authenticating the header.
-Uncompressed 0x83 and 0x84 remain unchanged. Reject noncanonical pairs.
+Uncompressed 0x87 and 0x88 remain unchanged. Reject noncanonical pairs.
 Never infer compression from decrypted bytes.
 
 The stored stream is the original length as a little-endian u64 followed by

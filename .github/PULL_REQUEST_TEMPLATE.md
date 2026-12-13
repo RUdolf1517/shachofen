@@ -20,7 +20,7 @@
       explicitly a new format version.
 - [ ] PGN text is not compared byte-for-byte; only game count and move
       sequences are.
-- [ ] The Python oracle (`python-chess==2.0.0`) still decodes Rust output and
+- [ ] The Python oracle (`chess==2.0.0`) still decodes Rust output and
       vice versa.
 - [ ] `docs/format-v0.md`, `docs/roadmap.md` and `CHANGELOG.md` are updated if
       behaviour changed.
@@ -29,6 +29,9 @@
 
 - [ ] `cargo fmt --check` is clean.
 - [ ] `cargo clippy --all-targets -- -D warnings` is clean.
+- [ ] Default and all-feature workspace tests pass with locked dependencies.
+- [ ] Draft changes include updated wire descriptions, vectors and migration notes.
+- [ ] Documentation links pass `python3 tools/check_docs.py`.
 - [ ] New behaviour has tests; corrupted/refusal cases are covered.
 - [ ] No new `unsafe`; no reachable `unwrap`/`expect`/`panic!` on input data.
 - [ ] Memory stays bounded; no full-file buffering in the codec.

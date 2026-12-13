@@ -3,21 +3,22 @@
 > **Status:** v0 codec implemented, release validation in progress · **Owner:** RUdolf1517 · **Last updated:** 2026-12-13
 >
 > Reference implementation: [`legacy/`](../legacy) (Python 3 + python-chess 2.0.0)
-> Format specification: [`format-v0.md`](format-v0.md)
+> Wire specifications include [v0](format-v0.md), [draft container](format-v2.md), [draft carrier](carrier-v2.md)
 > Current-state audit: [`architecture.md`](architecture.md)
 
 This is the step-by-step plan for replacing the Python implementation with a
 Rust implementation that is **bit-for-bit compatible with format v0**, faster,
 streaming, and packaged as a single binary.
 
-The plan is written so that every milestone can be merged independently and the
-Python implementation stays usable until the Rust one reaches parity.
+Sections 1–11 preserve the original rewrite plan and estimates. For current
+implementation details see [architecture](architecture.md). Only the release
+gates record acceptance.
 
 ---
 
 ## 1. Why rewrite
 
-| Problem | Current state | Target |
+| Problem | Python baseline | Rust target |
 |---------|---------------|--------|
 | Encode speed | ≈ 2.7 KiB/s | ≥ 150 KiB/s at parity, ≥ 1 MiB/s optimized |
 | Decode speed | ≈ 12 KiB/s | ≥ 2 MiB/s at parity, ≥ 5 MiB/s optimized |
@@ -32,7 +33,7 @@ Non-goals for the Rust port:
 - Changing the v0 bit format. v0 must decode forever.
 - Adding encryption, compression or error correction to v0.
 - A GUI, a web service, or cloud integration.
-- A general-purpose chess library. Chess rules are delegated to `shakmaty`.
+- A general-purpose chess library. The v0 engine uses `cozy-chess`.
 
 ---
 
@@ -66,168 +67,29 @@ Two implementation quirks are part of the contract and must be reproduced:
 
 ## 3. Target repository layout
 
-```
-.
-├── Cargo.toml                  # workspace
-├── Cargo.lock                  # committed (binary project)
-├── rust-toolchain.toml         # pinned stable + components
-├── rustfmt.toml
-├── clippy.toml
-├── README.md
-├── LICENSE
-├── docs/
-│   ├── README.md
-│   ├── architecture.md
-│   ├── format-v0.md
-│   └── roadmap.md
-├── crates/
-│   ├── shachofen-core/         # no CLI, no global state
-│   │   ├── src/lib.rs
-│   │   ├── src/bits.rs         # BitReader / BitWriter, MSB-first
-│   │   ├── src/format.rs       # v0 constants + chunk-width math
-│   │   ├── src/encode.rs       # Encoder
-│   │   ├── src/decode.rs       # Decoder
-│   │   ├── src/rules.rs        # Rules trait + shakmaty adapter
-│   │   ├── src/pgn.rs          # PGN read/write adapter
-│   │   └── src/error.rs
-│   └── shachofen-cli/
-│       └── src/main.rs         # clap front-end
-├── tests/                      # workspace integration tests
-│   └── fixtures/               # small golden files (checked in)
-├── tools/
-│   └── oracle.py               # Python oracle: generate fixtures, differential runs
-└── legacy/                     # frozen Python implementation
-```
-
-Rationale:
-
-- **`shachofen-core`** is pure and testable without files or a terminal. It
-  exposes streaming functions over `Read`/`Write`.
-- **`shachofen-cli`** owns argument parsing, progress, exit codes and atomic
-  file replacement.
-- **`tools/oracle.py`** imports the frozen `legacy/` modules and is the source
-  of truth for compatibility. It is dev-only and never shipped.
-- **`legacy/`** is kept as the reference implementation for at least one major
-  release, and as the oracle for differential testing.
-
----
+See the [repository overview](../README.md#repository-layout) and
+[implementation map](architecture.md#rust-workspace). The frozen Python
+tree and fixtures remain compatibility inputs.
 
 ## 4. Public API design (core)
 
-```rust
-pub struct EncodeOptions {
-    /// Reproduce v0 exactly (default). Reserved for future formats.
-    pub format: Format,
-    /// Optional progress callback, called once per completed game.
-    pub progress: Option<Box<dyn FnMut(&Progress)>>,
-}
-
-pub struct DecodeOptions {
-    pub format: Format,
-    /// v0 strict mode: reproduce Python decoder quirks on arbitrary PGN.
-    pub strict_v0: bool,
-}
-
-pub struct EncodeStats { pub games: u64, pub moves: u64, pub bytes_in: u64, pub bytes_out: u64 }
-pub struct DecodeStats { pub games: u64, pub moves: u64, pub bytes_out: u64 }
-
-pub fn encode<R: Read, W: Write>(
-    input: R,
-    output: W,
-    opts: &EncodeOptions,
-) -> Result<EncodeStats, Error>;
-
-pub fn decode<R: Read, W: Write>(
-    input: R,
-    output: W,
-    opts: &DecodeOptions,
-) -> Result<DecodeStats, Error>;
-```
-
-Design rules:
-
-- No printing inside the core. The CLI writes to stderr.
-- No `unwrap`/`expect` on user input. Every failure becomes `Error`.
-- Errors are typed (`thiserror`) and map to documented exit codes.
-- The core is `#![forbid(unsafe_code)]` unless a benchmark proves it necessary.
-- The writer must be buffered by the caller or internally (`BufWriter`).
-
----
+The [v0 core](../crates/shachofen-core/src/lib.rs) exposes streaming
+encode and decode operations over Rust I/O traits. CLI file policy stays
+outside the core. The draft uses separate unpublished crates.
 
 ## 5. Chess rules adapter
 
-All chess logic goes through one small trait so it can be differentially tested
-and, if needed, swapped:
-
-```rust
-pub trait Rules: Sized {
-    fn start() -> Self;
-    fn legal_moves_sorted(&self, out: &mut MoveList); // ascending UCI
-    fn push_uci(&mut self, uci: &str) -> Result<(), Error>;
-    fn is_terminal(&self) -> bool; // legal<=1 || insufficient || claimable draw
-    fn history_pgn(&self) -> String;
-}
-```
-
-Implementation notes:
-
-- Use `shakmaty` for position, legal moves, UCI formatting, insufficient
-  material, fifty-move rule and repetition detection.
-- **Sort by UCI string ourselves.** Never rely on the library's move order.
-  For speed, encode the sort key as `(from_square, to_square, promotion_rank)`
-  because square indices are already `a1..h8` and promotion ASCII order is
-  `b < n < q < r`; verify the key against a string sort in tests.
-- `Move::Castle` must be serialized as king-from → king-to (`e1g1`, `e1c1`,
-  `e8g8`, `e8c8`) to match python-chess.
-- Repetition detection needs history. Use `shakmaty::PositionHistory` (or an
-  equivalent zobrist-hash ring buffer) and verify threefold semantics against
-  python-chess.
-- **Do not trust** `is_insufficient_material` to be identical between libraries.
-  python-chess uses a specific, non-obvious predicate (for example K+N vs K+N
-  is **not** considered insufficient because the opponent's knight enables a
-  selfmate). Port the predicate from `legacy/.venv/.../chess/__init__.py`
-  (`Board.has_insufficient_material`) and property-test it against
-  python-chess over random positions.
-- Add a debug assertion that `legal_moves ≤ 218` and therefore `k ≤ 7`.
-
----
+The [rules adapter](../crates/shachofen-core/src/rules.rs) uses cozy-chess.
+Check file-first square ordering, promotion suffixes, castling destinations,
+material and prospective draw claims against the [oracle](../tools/README.md).
+Library enumeration order cannot define a wire index.
 
 ## 6. Streaming design
 
-### 6.1 Encoder
-
-The encoder never needs the file length up front:
-
-1. Fill a small bit buffer from the input reader (e.g. 8 KiB chunks).
-2. `k = min(floor(log2(L)), buffered_bits_remaining)`.
-3. If the buffer is low and the reader is not at EOF, refill.
-4. If EOF and `buffered_bits_remaining < k`, truncate `k` to the remaining
-   bits; this is the final chunk.
-5. Emit a PGN game whenever the terminal predicate fires or the payload ends.
-6. Handle the zero-length input case by emitting one empty game, matching Q1.
-
-Memory: one input chunk, one move list, one PGN game buffer, one output buffer.
-No dependence on file size.
-
-### 6.2 Decoder
-
-The tricky part is that the **last move of the last game** is the only move with
-a truncated width, and the decoder does not know a game is last until EOF.
-
-Solution: stream game by game and **hold back the final move of each game**:
-
-1. Parse one game.
-2. Replay all moves except the last with `k = floor(log2(L))`, writing bits.
-3. Keep the last move's index and `L` pending.
-4. If another game follows, flush the pending move with `k = floor(log2(L))`.
-5. At EOF, flush it with `k = min(floor(log2(L)), 8 - (bits_written % 8))`.
-6. Flush complete bytes as they accumulate.
-
-This yields O(1) state and byte-identical output to the Python decoder.
-
-Use `pgn-reader` (streaming, low allocation) or `shakmaty::pgn`. Validate that
-it accepts every PGN produced by python-chess, including games with zero moves
-(`*`).
+See [implemented buffering and replay](architecture.md#rust-v0-development-implementation).
+Preserve game boundaries, byte alignment and the final move through EOF.
+The mainline parser rejects unsupported syntax. [v1 acceptance](v1-criteria.md)
+requires memory evidence on a large stream.
 
 ---
 
@@ -388,7 +250,7 @@ without Python installed.
 | Fixture | Purpose |
 |---------|---------|
 | `empty.bin` | Q1, empty game |
-| `one-byte-00.bin`, `one-byte-ff.bin` | minimal stream |
+| `one-byte-00.bin`, `one-byte-a5.bin`, `one-byte-ff.bin` | minimal stream |
 | `two-bytes-crossing.bin` | chunk crossing a byte boundary |
 | `three-bytes.bin` | odd trailing bits |
 | `all-zero-64.bin`, `all-ff-64.bin` | long runs of 0/1 |
@@ -441,7 +303,7 @@ compares hashes.
 
 ### 9.2 Where the time goes
 
-- Legal move generation and make-move: dominated by `shakmaty`.
+- Legal move generation and make-move: dominated by `cozy-chess`.
 - Sorting the move list: ~20–40 entries per ply.
 - UCI string formatting: avoid in the hot path by comparing compact keys.
 - PGN writing: SAN generation is expensive; only needed once per move for
@@ -466,8 +328,8 @@ compares hashes.
 
 | Risk | Likelihood | Impact | Mitigation |
 |------|-----------|--------|------------|
-| `shakmaty` draw/material semantics differ from python-chess | High | Corrupt game boundaries → C2/C3 fail | Port predicates explicitly; differential-test 10k+ positions; document divergences |
-| PGN parser rejects valid python-chess output | Medium | C3 fails | Test against every fixture; fall back to `shakmaty::pgn`; add lenient mode |
+| `cozy-chess` draw/material semantics differ from python-chess | High | Corrupt game boundaries → C2/C3 fail | Port predicates explicitly; differential-test 10k+ positions; document divergences |
+| PGN parser rejects valid python-chess output | Medium | C3 fails | Test against every fixture; review discrepancies against the supported PGN subset |
 | UCI castling/promotion formatting differs | Medium | Move order mismatch | Explicit tests for all special moves; compare sorted lists |
 | Threefold repetition history mismatch | Medium | Wrong game boundary | Use full position history, not just hash counters; compare on real games |
 | Zero-width move quirk mishandled | Medium | Empty/forced inputs differ | Dedicated tests for Q1/Q2 |
@@ -492,354 +354,73 @@ compares hashes.
 Total: **≈ 4–5 weeks**. The critical path is M3 (rules parity); everything else
 is mechanical once the rules adapter is trusted.
 
-Format v2 is a **separate project after 1.0**; its own milestones and estimates
-are in [§13.10](#1310-v2-milestones). Do not start format v2 before the 1.x line
-reaches parity, because v2 builds on the streaming and rules infrastructure.
+The opt-in v2 experiment proceeds alongside v0 validation.
+The first stable release remains v0 only. See [v2 milestones](#1310-v2-milestones).
 
 ---
 
 ## 12. Definition of done
 
-The authoritative, testable release gate is
-[`docs/v1-criteria.md`](v1-criteria.md). The list below is a summary; if the two
-disagree, `v1-criteria.md` wins.
-
-- [ ] C1–C6 pass in CI on Linux, macOS and Windows.
-- [ ] Differential harness green on the full fixture corpus and ≥ 10,000 random
-      inputs.
-- [ ] 24 h fuzzing without a crash.
-- [ ] Benchmarks meet the M8 targets and are published.
-- [ ] Memory stays bounded on a 1 GiB input.
-- [ ] `shachofen --help` and `docs/` explain the format, CLI and exit codes.
-- [ ] `legacy/` is frozen, tagged and documented as the reference.
-- [ ] Release binaries available for the three major platforms.
-- [ ] No `unwrap`/`expect`/`panic!` on user-controlled paths.
-- [ ] `cargo clippy -- -D warnings` and `cargo fmt --check` are clean.
+Use [v1 criteria](v1-criteria.md) for v0 and [v2 criteria](v2-criteria.md)
+for the encrypted release. Milestone estimates do not certify either release.
 
 ---
 
 ## 13. Format v2 — encrypted, authenticated, error-corrected (post-1.0)
 
-> **Status:** design only. v2 is a separate major format. It must be opt-in,
-> must never change the behaviour of `--format v0`, and must not be advertised
-> as stable before its specification, test vectors and an external crypto
-> review exist.
-
-v0 is a steganographic encoding with **no confidentiality and no integrity**.
-v2 adds both, plus a real container header, better capacity and per-chunk error
-recovery. The four pillars are:
-
-1. **AEAD encryption** — ChaCha20-Poly1305 or AES-256-GCM over the payload.
-2. **Container header** — magic, version, original length, CRC.
-3. **Arithmetic coding** — use the full `log2(L)` bits per move instead of
-   `floor(log2(L))`.
-4. **Chunked error correction** — per-chunk integrity plus Reed–Solomon
-   erasure recovery.
+The feature `v2-draft` enables an unpublished CLI experiment. Default
+builds expose v0. Only synthetic inputs are suitable for the draft.
+The release number 2.0.0 and wire version 2 remain reserved.
 
 ### 13.1 Goals and non-goals
 
-**Goals**
-
-- Confidentiality: without the key, the payload cannot be recovered.
-- Integrity and authenticity: any modification, reordering, truncation or
-  chunk deletion is detected.
-- Accidental-corruption detection even in unencrypted mode.
-- A versioned, self-describing container that can evolve.
-- Higher capacity than v0 for the same PGN size.
-- Recovery from a bounded number of lost/corrupted chunks.
-- Streaming encode/decode, bounded memory, random access by chunk.
-- Automatic detection of v0 vs v2 on decode; v0 support forever.
-
-**Non-goals**
-
-- Hiding that a PGN contains a payload, or hiding its approximate size.
-- Protection against a compromised endpoint, key theft, or a malicious
-  encoder.
-- Post-quantum cryptography (future work; the header leaves room for a new
-  cipher-suite ID).
-- DRM, access control, or key escrow.
-- Making v0 confidential. v0 remains decodable by anyone, by design.
+Recover the original bytes after bounded erasures and authenticate the
+data before release. Preserve the v0 contract. No anonymity, freshness,
+sender identity or random access to a compressed stream is promised.
 
 ### 13.2 Threat model
 
-The v2 adversary:
-
-- has the PGN and knows the format;
-- may modify, reorder, duplicate, truncate or delete games;
-- may try to downgrade v2 to v0 or to a weaker cipher suite;
-- does **not** have the key or passphrase;
-- cannot break the underlying AEAD, KDF or hash primitives.
-
-v2 protects against modification, reordering, truncation, deletion and
-downgrade. It does **not** protect against:
-
-- traffic analysis (payload size, chunk count, timing);
-- a compromised machine, keylogger, memory dump or stolen key;
-- an attacker who can influence the encoder's randomness;
-- loss of the key (there is no recovery mechanism).
-
-Padding to a fixed chunk size is available as an option to reduce size
-leakage, but it is not a substitute for an anonymity system.
+See [trust boundaries and exclusions](threat-model.md). A successful
+repair can coexist with missing parity or altered games.
 
 ### 13.3 Container layout
 
-All v2 metadata is carried **inside the bitstream**, not in PGN tags. PGN tags
-are hints for fast detection and random access only; they are never trusted.
-
-#### Global header (64 bytes, little-endian)
-
-| Offset | Size | Field | Notes |
-|-------:|-----:|-------|-------|
-| 0  | 4  | magic | ASCII `SCHF` |
-| 4  | 1  | version | `2` |
-| 5  | 1  | flags | bit 0 encrypted, bit 1 ECC, bit 2 compressed, bit 3 padded |
-| 6  | 1  | cipher suite | `0` none, `1` ChaCha20-Poly1305, `2` AES-256-GCM |
-| 7  | 1  | KDF | `0` none, `1` Argon2id |
-| 8  | 4  | plaintext chunk size | default 64 KiB |
-| 12 | 4  | data chunk count | excludes parity chunks |
-| 16 | 8  | original payload length | bytes |
-| 24 | 4  | ECC group size | data chunks per group, `0` = disabled |
-| 28 | 4  | ECC parity chunks per group | `0` = disabled |
-| 32 | 16 | KDF salt | random per encode |
-| 48 | 12 | base nonce | random per encode |
-| 60 | 4  | header CRC32C | computed with this field zeroed |
-
-The total number of chunks is derivable and is not stored separately:
-
-```
-total = data_chunk_count + ceil(data_chunk_count / ecc_group_size) * ecc_parity_per_group
-```
-
-(When ECC is disabled, `total = data_chunk_count`.) The last data group is
-zero-padded to the group size, so every group contributes exactly
-`ecc_parity_per_group` parity chunks.
-
-If `flags` marks the payload as compressed, v2.0 uses **zstd**; the compressed
-size of each chunk is its `plaintext length`, while the global `original payload
-length` is the uncompressed size.
-
-The global header is encoded as its **own range-coded segment** at the start of
-the bitstream, before the first chunk. It is not part of any chunk and is not
-ECC-protected: its CRC detects accidental corruption, and in encrypted mode it
-is authenticated as AAD of every chunk.
-
-#### Per-chunk header (20 bytes)
-
-Each chunk is a self-contained unit: header, ciphertext, AEAD tag (when
-encrypted), then its games. The header is authenticated as AEAD associated
-data; in unencrypted mode its own CRC detects accidental corruption.
-
-| Offset | Size | Field |
-|-------:|-----:|-------|
-| 0  | 4  | chunk index |
-| 4  | 4  | plaintext length (last chunk may be shorter) |
-| 8  | 4  | ciphertext length |
-| 12 | 4  | CRC32C of the ciphertext (equals the plaintext CRC in unencrypted mode) |
-| 16 | 4  | CRC32C of this header, computed with this field zeroed |
-
-The 16-byte AEAD tag is appended after the ciphertext, not stored in the
-header. In unencrypted mode the tag is absent and `ciphertext length` equals
-`plaintext length`.
-
-The CRC in the clear header is computed over **ciphertext**, not plaintext.
-This avoids leaking a plaintext checksum that could be used to confirm guesses
-about low-entropy content. If a plaintext checksum is needed, it belongs inside
-the AEAD-protected plaintext, never in the clear header.
-
-A chunk payload is `header || ciphertext || tag`. For ECC, the encoder pads the
-payload with zeros to the fixed RS block size before computing parity; the
-padding is implicit and is reconstructed by the decoder. It is never written to
-the PGN.
-
-The nonce is derived deterministically:
-
-```
-nonce_i = (base_nonce + i) mod 2^96
-```
-
-where `i` is the chunk index (including parity chunks). A fresh random
-`base_nonce` is generated for every encode. Reusing a key with a reused
-`base_nonce` is forbidden and must be rejected by the encoder's tests.
-
-`AAD = global_header || per_chunk_header`. This binds the version, flags, cipher
-suite, KDF parameters, chunk index, chunk count, lengths and CRCs, so
-reordering, truncation, duplication and downgrade attacks fail authentication.
+[Format v2](format-v2.md) defines the draft wire bytes, length fields,
+profile IDs, AAD and CRC rules. No optional length-hiding padding exists.
+Compression operates on a single frame before splitting into records.
 
 ### 13.4 Encryption
 
-**Default: ChaCha20-Poly1305** (RFC 8439).
-
-- 256-bit key, 96-bit nonce, 128-bit tag.
-- Constant-time in portable software; no AES-NI requirement.
-- Crates: `chacha20poly1305` + `aead` (RustCrypto), never a hand-written
-  construction.
-
-**Optional: AES-256-GCM.**
-
-- Same key/nonce/tag sizes.
-- Preferable on CPUs with AES-NI / ARMv8 crypto extensions.
-- Crate: `aes-gcm`.
-- Selected by the cipher-suite ID in the header; the decoder rejects an
-  unknown or unsupported suite rather than guessing.
-
-**Key sources**
-
-1. Passphrase → **Argon2id**:
-   - 16-byte random salt stored in the header;
-   - v2.0 fixes `m = 64 MiB`, `t = 3`, `p = 1`, 32-byte output; a future KDF ID
-     can define different parameters without changing the header layout;
-   - crate: `argon2`.
-2. Raw 32-byte key from `--key-file` or `SHACHOFEN_KEY`, never from a
-   command-line argument (visible in `ps` and shell history).
-
-**Key handling**
-
-- Keys and passphrases are wrapped in `secrecy` and zeroized with `zeroize`.
-- Never log keys, derived keys, nonces or plaintext.
-- Error messages must not distinguish "wrong key" from "corrupted ciphertext"
-  more than necessary (both are authentication failures).
-- A lost key means unrecoverable data; this is documented in `--help` and the
-  README.
-
-**Pipeline**
-
-```
-plaintext
-  → optional zstd compression (before encryption)
-  → fixed-size chunks
-  → AEAD encrypt (global + chunk header as AAD)
-  → Reed–Solomon parity over encoded chunk payloads
-  → arithmetic coding into chess games
-```
-
-Compression is optional and must happen **before** encryption. The compressed
-length is stored in the chunk header.
+See [design decisions](crypto-design.md), [key management](key-management.md)
+and the [file key schedule](format-v2.md#file-key-and-counter).
 
 ### 13.5 Header and integrity
 
-- The global header is plaintext but authenticated: it is part of the AAD of
-  every chunk.
-- `CRC32C` (Castagnoli) detects accidental corruption and protects the
-  unencrypted mode. It is computed over the ciphertext (which equals the
-  plaintext in unencrypted mode) and is **not** a security control; the AEAD tag
-  is authoritative when encryption is enabled. A plaintext checksum, if needed,
-  is stored inside the authenticated plaintext, never in the clear header.
-- The header CRC is verified before any allocation based on header lengths, and
-  lengths are sanity-checked against a configured maximum.
-- Unknown `version`, `flags`, `cipher suite` or `KDF` values are a hard error.
-- The decoder never falls back to v0 because a v2 header looks wrong; the user
-  must pass `--format v0` explicitly.
-- A PGN tag such as `[Shachofen "2"]` may be used to pick the parser quickly,
-  but the authenticated header is the source of truth.
+Inspection without credentials returns untrusted metadata. Data
+authentication covers the global header. Parity and PGN formatting
+remain outside that guarantee.
 
-### 13.6 Chunking, streaming and random access
+### 13.6 Segments
 
-- The payload is split into fixed-size plaintext chunks (default **64 KiB**,
-  configurable 4 KiB–1 MiB).
-- Each chunk is encoded independently: it starts from the initial position and
-  may span one or more PGN games. Every game starts from the initial position.
-- Segment boundaries are game boundaries: the global header segment and every
-  chunk start in a new game, and no game contains data from two segments. This
-  lets the decoder stop at the exact segment length and ignore the range
-  coder's final flush bits without affecting the next segment.
-- The chunk header carries the exact byte length of the chunk payload. The
-  range decoder stops once it has produced that many bytes; there is no global
-  "last game" special case and no dependency on the byte alignment of the
-  previous chunk.
-- Chunk index and count allow:
-  - ordering and gap detection;
-  - parallel decoding;
-  - resuming an interrupted decode;
-  - recovering only the damaged chunks.
-- Suggested PGN tags (hints only): `[Shachofen "2"]`, `[Chunk "i/n"]`,
-  `[Seq "j/m"]`. A missing or tampered tag causes a chunk failure, never silent
-  corruption.
-- A corrupted game invalidates its chunk only. The rest of the file remains
-  decodable.
-- The v2 wire format is frozen at **2.0.0** (after V2-M5). V2-M1…V2-M4 use an
-  internal draft version and are not released.
+[Carrier framing](carrier-v2.md#segments-and-games) defines mandatory tags,
+segment ordering, whitespace and board resets.
 
 ### 13.7 Arithmetic coding
-See the [M3 carrier draft and reproducible benchmark](carrier-v2.md).
 
-v0 wastes up to one bit per move because it uses `floor(log2 L)` instead of
-`log2 L`. v2 replaces the fixed-width index with a **uniform range coder**:
-
-- the model is uniform over the `L` legal moves (no adaptive probabilities);
-- each move consumes an interval of width `1/L`;
-- the payload is treated as a binary fraction: the encoder emits move indices
-  with probability `1/L`, and the decoder reconstructs the same fraction. This
-  is uniform-model arithmetic coding, not a per-bit binary coder (which would
-  give no gain);
-- the expected cost is `log2(L)` bits per move, about **+0.5 bit/move** and
-  **10–15% more capacity** than v0;
-- integer-only 64-bit range coder with byte renormalization; no floating point;
-- deterministic test vectors, because encoder and decoder must agree exactly;
-- the chunk payload is a byte string whose exact length is stored in the chunk
-  header.
-
-Alternative considered: mixed-radix big-integer coding. It is optimal but
-quadratic in the chunk size and memory-heavy; rejected for streaming.
-
-v0 and v2 bitstreams are **not** compatible. The version gate is absolute.
+The [integer model](carrier-v2.md#integer-model) defines the range coder.
+See [measurements](benchmarks.md) for capacity and performance checks.
 
 ### 13.8 Error correction
-See the [M4 encrypted archive draft](format-v2.md#erasure-coded-draft-0x84) for group layout and recovery limits.
 
-Corruption in a PGN usually destroys or shifts a whole game, not an isolated
-bit. Therefore v2 uses **chunk-level erasure coding**, not bit-level ECC:
-
-- group `k` data chunks with `m` parity chunks (default `k = 8`, `m = 2`,
-  i.e. 25% overhead; configurable, `m = 0` disables ECC);
-- Reed–Solomon over GF(256), systematic, via an audited crate such as
-  `reed-solomon-erasure`;
-- each chunk payload (header, ciphertext, tag) is padded to a fixed RS block
-  size before parity is computed; the original plaintext length stays in the
-  chunk header;
-- parity is computed over the **encoded chunk payload** (header, ciphertext,
-  tag), so it leaks no plaintext;
-- parity chunks are encoded as ordinary chunks with their own indices, carry a
-  CRC, and are not encrypted; their correctness is ultimately validated by
-  re-checking the AEAD tag/CRC of every recovered data chunk;
-- on decode, a chunk whose CRC or AEAD tag fails is treated as an **erasure**;
-  the group is recovered from parity, then the recovered chunk is verified
-  again;
-- if the number of erasures exceeds `m`, decoding fails with an explicit list
-  of missing/corrupt chunks. It never emits partial output silently.
-
-Small files may disable ECC automatically. Fountain codes (RaptorQ) are a
-possible future extension for very large archives, but are out of scope for
-v2.0.
+[Recovery rules](format-v2.md#recovery) define group limits, slot positions,
+padding and authentication after repair. The CLI uses eight data slots and
+two parity slots by default, including for small inputs.
 
 ### 13.9 CLI and API
 
-```sh
-# Encrypt and encode (passphrase prompt on the TTY)
-shachofen encode --format v2 --ecc 2 input.bin output.pgn
-
-# Or use a raw key file
-shachofen encode --format v2 --key-file key.bin input.bin output.pgn
-
-# Decrypt and decode
-shachofen decode --key-file key.bin output.pgn recovered.bin
-
-# Inspect metadata without the key
-shachofen inspect --format v2 output.pgn
-```
-
-Rules:
-
-- `--format v0 | v2 | auto`; v0 remains the default in 1.x and 2.x, v2 is
-  opt-in.
-- Passphrases are read from the TTY, `--passphrase-file` or a documented
-  environment variable — never from `--passphrase <value>`.
-- `inspect` shows header fields, the chunk table and CRC/presence status; AEAD
-  authentication requires the key and is reported only when one is supplied.
-  It never prints plaintext.
-- Exit codes extend the 1.x table: `5` authentication failure, `6` unrecoverable
-  corruption, `7` missing/invalid key.
-- The core API gains `encode_v2`/`decode_v2` or a `Format` enum; v0 functions
-  keep their signatures.
+Use the [user guide](user-guide.md) for commands, format routing and
+exit codes. The [binary API](format-v2.md#api-and-limits) and
+[architecture](architecture.md) describe library boundaries.
 
 ### 13.10 v2 milestones
 
@@ -849,7 +430,7 @@ commands, deviations and remaining release gates. External review is pending.
 
 | ID | Milestone | Deliverable | Estimate |
 |----|-----------|-------------|---------:|
-| V2-M0 | Spec + threat model | this section expanded into `docs/format-v2.md`, test vectors, wire-format review | 2 d |
+| V2-M0 | Spec + threat model | [wire specification](format-v2.md) and [threat model](threat-model.md), test vectors, wire-format review | 2 d |
 | V2-M1 | Container + chunking | header, CRC32C, chunk table, v2 round-trip without crypto | 3–4 d |
 | V2-M2 | AEAD + KDF | ChaCha20-Poly1305, optional AES-256-GCM, Argon2id, key handling, nonce tests | 3–4 d |
 | V2-M3 | Arithmetic coder | uniform range coder, test vectors, capacity benchmark | 3–4 d |
@@ -861,44 +442,19 @@ Total: **≈ 4–6 weeks** plus the external review. The format must not ship as
 
 ### 13.11 Security acceptance tests
 
-- Round-trip with and without encryption, with and without ECC.
-- Tamper matrix: flip a bit in a move, reorder chunks, duplicate a chunk,
-  delete a game, truncate the PGN, corrupt the header, downgrade the version,
-  swap cipher-suite IDs.
-  Every case must fail closed with the documented exit code.
-- Nonce uniqueness: encoding the same input twice must produce different
-  ciphertext and different base nonces.
-- Known-answer tests for Argon2id, ChaCha20-Poly1305, AES-256-GCM and the range
-  coder.
-- Wrong key and corrupted ciphertext produce the same class of error.
-- Fuzz targets: v2 header parser, chunk reassembler, range decoder, ECC
-  recovery.
-- `cargo deny` / `cargo audit` clean; no `unsafe` in our crates; keys zeroized.
-- No plaintext or key material in logs, error messages or `Debug` output.
+Track evidence against [v2 acceptance criteria](v2-criteria.md). The
+[review brief](crypto-audit.md) defines the external assessment.
 
 ### 13.12 Compatibility and migration
 
-- v0 decode is supported forever and remains covered by CI.
-- v2 encode is opt-in (`--format v2`); v0 remains the default in 1.x and 2.x.
-- v2 decode is selected by the `[Shachofen "2"]` PGN tag (a hint) or by an
-  explicit `--format v2`; the authenticated header then confirms the version.
-  If the tag is missing or tampered, auto-detection fails closed rather than
-  guessing.
-- A v0 PGN is never reinterpreted as v2, and vice versa.
-- The Python reference remains the v0 oracle; v2 has its own independent test
-  vectors and does not need Python for compatibility.
-- If v2 later becomes the default, `--format v0` remains the escape hatch and
-  is documented in `--help`.
+Follow the [compatibility table](user-guide.md#compatibility-and-migration).
+Retired drafts have no automatic upgrade path. Preserve the original reader.
 
-### 13.13 Known limitations to document
+### 13.13 Known limitations
 
-- PGN size still reveals the approximate payload size unless padding is used.
-- Number of games and game lengths leak information about chunking.
-- Losing the key loses the data; there is no recovery.
-- ECC protects against a bounded number of erased chunks, not against a
-  malicious editor who rewrites the whole file.
-- v2 is not a replacement for a general-purpose encrypted archive; it is a
-  chess-PGN carrier with authenticated encryption.
+See [resource limits](v2-review.md#bounds-and-residual-risk) and
+[residual risks](threat-model.md). Revisit limits, key usage and supported
+platforms before assigning a stable wire identifier.
 
 ---
 
@@ -937,14 +493,12 @@ generation, never a wire format.
 - **v0 is frozen** at the `legacy-v0` tag. It is decoded forever and is never
   modified. A bug fix that changes v0 output requires a new format, not a patch.
 - **v2 is frozen at release `2.0.0`** (after milestone V2-M5). Before that,
-  V2-M1…V2-M4 use an internal draft version and are not released.
+  M1 through M5 use unpublished draft IDs.
 - A tool release may support several formats; the support matrix is in §14.5.
-- `--format v0 | v2 | auto` selects the format. `auto` uses the
-  `[Shachofen "2"]` PGN tag as a hint and confirms it with the authenticated
-  header. Unknown or unsupported formats are a hard error; the decoder never
-  guesses and never silently downgrades.
-- The v2 header stores the format version. v0 has no header; a PGN without the
-  v2 marker is treated as v0.
+- The draft defaults to v0. Explicit v2 and auto read marked draft input
+  only. A missing marker fails in those modes. With explicit or default v0,
+  stripped markers cannot reliably be detected. Inspection without a key
+  provides no authentication.
 
 ### 14.3 Release version rules (SemVer)
 
@@ -1001,9 +555,11 @@ Rules:
 
 ### 14.5 Compatibility matrix
 
+These are release targets. For development builds see the [current matrix](user-guide.md#compatibility-and-migration).
+
 | Tool | format v0 | format v2 |
 |------|:---------:|:---------:|
-| Python 0.x (`legacy/`) | encode + decode | not supported |
+| Frozen Python (`legacy/`) | encode + decode | not supported |
 | Rust 1.x | encode + decode | not supported; detects the marker and refuses |
 | Rust 2.x | encode + decode | encode + decode |
 
@@ -1014,7 +570,7 @@ Rules:
 - Rust 1.x detects the `[Shachofen "2"]` marker and refuses a v2 PGN. If the
   marker is stripped, a v2 PGN is indistinguishable from v0 and may decode to
   garbage; this is documented, not a supported path.
-- Python 0.x has no v2 awareness at all. Feeding it a v2 PGN makes it attempt a
+- Frozen Python has no v2 awareness at all. Feeding it a v2 PGN makes it attempt a
   v0 decode and produce garbage. This is a documented limitation; do not do it.
 - Rust 2.x decodes both formats. `--format v2` on a v0 PGN is an error, not a
   fallback.

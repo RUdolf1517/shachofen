@@ -1,7 +1,7 @@
 # V2-M3 experimental chess carrier
 
 The unpublished `shachofen-carrier` crate maps a nonempty binary segment to
-standard-start chess games. The v1 CLI does not use it. It adds no integrity
+standard-start chess games. The default CLI excludes it. The optional CLI uses it for [0x87–0x8A](format-v2.md). It adds no integrity
 or secrecy. Always validate the recovered container with the appropriate
 profile. The draft is deliberately strict about tags, line endings and SAN.
 
@@ -45,8 +45,9 @@ Use segment 0 for the 64-byte container header and i+1 for record i. Each
 segment begins from a fresh board and interval. A game ending inside a
 segment resets the board only. No game spans multiple segments. The caller
 provides the expected segment number and length (1 through 1048632 bytes).
-For M1 the record length is 20 plus the expected data length. A detached
-16-byte tag adds 16 bytes in the encrypted draft.
+A data record occupies 20 bytes plus its expected payload length and,
+for encrypted profiles, a 16-byte tag. A parity record occupies the configured
+chunk size plus 56 bytes. See the [layout](format-v2.md#layout).
 
 Each game has exactly four tags in order, Shachofen "2", Segment (decimal),
 Seq (decimal game index starting at zero within the segment), Result "*".

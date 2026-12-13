@@ -1,4 +1,4 @@
-//! Draft profiles 0x83 through 0x86. Lost frames retain their slots.
+//! Draft profiles 0x87 through 0x8A. Lost frames retain their slots.
 //! Storage may be memory or a file. No plaintext is released
 //! until all groups have passed authentication.
 use super::{Chunk, Credential, GLOBAL, Header, LOCAL, Profile, Suite, TAG, auth, invalid, seal};
@@ -19,7 +19,7 @@ impl Default for Layout {
 }
 
 impl Layout {
-    /// Zero parity uses the original 0x83 encrypted profile.
+    /// Zero parity uses the original 0x87 encrypted profile.
     pub fn new(data: u32, parity: u32) -> io::Result<Self> {
         if !(1..=16).contains(&data) || parity > 8 {
             return Err(invalid("unsupported group size"));
@@ -35,7 +35,7 @@ impl Layout {
             .and_then(|extras| n.checked_add(extras))
             .ok_or_else(auth)?;
         if self.parity != 0 {
-            p.global[4] = 0x84;
+            p.global[4] = 0x88;
             p.global[5] = 3;
             p.global[24..28].copy_from_slice(&self.data.to_le_bytes());
             p.global[28..32].copy_from_slice(&self.parity.to_le_bytes());
@@ -59,7 +59,7 @@ impl Layout {
     }
 
     fn read(g: &[u8; GLOBAL]) -> io::Result<Self> {
-        if matches!(g[4], 0x83 | 0x85) {
+        if matches!(g[4], 0x87 | 0x89) {
             return Self::new(1, 0);
         }
         let mut k = [0; 4];

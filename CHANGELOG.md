@@ -11,6 +11,11 @@ version; see [docs/roadmap.md §14](docs/roadmap.md#14-versioning-and-release-po
 
 ### Added
 
+- Draft review register, release criteria, English and Russian usage guides,
+  migration instructions and a profile measurement tool.
+- Archive vectors for 0x88–0x8A, a documentation checker and a local
+  packaging tool with a Cargo component inventory and repeat packaging check.
+
 - Stream v2 ciphertext by record, spool parity and repairs on disk, and opt into Zstd before encryption with `--compress`.
 
 - Experimental `v2-draft` CLI feature for authenticated PGN archives, metadata inspection and erasure recovery. See [review limits](docs/v2-review.md).
@@ -31,9 +36,12 @@ version; see [docs/roadmap.md §14](docs/roadmap.md#14-versioning-and-release-po
 
 ### Changed
 
+- Experimental profiles 0x87–0x8A derive a per-file key with HKDF-SHA-256.
+  Decode 0x83–0x86 archives with their original build before re-encoding.
+
 - The original Python implementation is frozen and moved to `legacy/`; it
   remains the compatibility oracle for format v0.
-- The Python oracle dependency is pinned to `python-chess==2.0.0` for
+- The Python oracle dependency is pinned to `chess==2.0.0` for
   reproducible fixtures.
 
 ### Deprecated
@@ -51,8 +59,7 @@ version; see [docs/roadmap.md §14](docs/roadmap.md#14-versioning-and-release-po
 ### Security
 
 - Format v0 is **not encryption** and provides no confidentiality or integrity.
-  This is documented, not a vulnerability. Authenticated encryption is planned
-  for format v2 and is not part of any current release.
+  Authenticated encryption is available only in the unpublished `v2-draft` build.
 
 ## [legacy-v0]
 

@@ -1,48 +1,27 @@
-# Documentation
+# Shachofen documentation
 
-Project documentation for **Shachofen**, a file-to-PGN codec.
+The default development CLI handles **v0**. Anyone can recover its contents.
+The optional **v2-draft** CLI is for synthetic data only. Stable format 2
+is reserved. No release or independent cryptographic approval is claimed.
 
-| Document | What it covers |
-|----------|----------------|
-| [roadmap.md](roadmap.md) | Detailed plan for rewriting the project in Rust: goals, architecture, milestones, testing, performance, risks, timeline, the full format v2 design (AEAD, header, arithmetic coding, erasure coding), and the versioning/release policy |
-| [v1-criteria.md](v1-criteria.md) | Testable release gate for Rust `1.0.0` (format v0): compatibility, CLI, performance, quality, testing, documentation and release criteria |
-| [v2-review.md](v2-review.md) | Draft v2 CLI, verification and outstanding release gates |
-| [format-v0.md](format-v0.md) | Normative specification of the current bit format, including quirks, the compatibility contract and the test-vector appendix |
-| [architecture.md](architecture.md) | Rust codec design, local performance and the frozen Python baseline |
+| Task | Start here |
+|---|---|
+| Install, convert files, diagnose errors or migrate | [User guide](user-guide.md) · [На русском](ru.md) |
+| Implement a compatible reader | [v0](format-v0.md) · [Draft container](format-v2.md) · [Draft chess carrier](carrier-v2.md) |
+| Understand implementation and plans | [Architecture](architecture.md) · [Roadmap](roadmap.md) · [Changelog](../CHANGELOG.md) |
+| Assess protection and limitations | [Threat model](threat-model.md) · [Design decisions](crypto-design.md) · [Key handling](key-management.md) |
+| Reproduce checks | [v0 oracle](../tools/README.md) · [Vectors](test-vectors.md) · [Fuzzing](fuzzing.md) · [Benchmarks](benchmarks.md) |
+| Review v2 | [CLI review](v2-review.md) · [External brief](crypto-audit.md) · [Historical internal report](crypto-audit-internal.md) · [Findings](findings.md) |
+| Evaluate a release | [v1 criteria](v1-criteria.md) · [v2 criteria](v2-criteria.md) · [Release procedure](release-process.md) |
+| Contribute or report a security issue | [Contributing](../CONTRIBUTING.md) · [Private reporting](../SECURITY.md) |
 
-[Verification guide](../tools/README.md) covers the oracle, cross-language tests, benchmarks and fuzzing.
+## Which document governs?
 
-## Project policies
+The wire specifications define bytes and chess moves. The carrier and
+container specifications apply together for the indicated draft IDs.
+The user guide describes CLI policy. The roadmap tracks plans and versioning.
+Release gates require evidence for the exact candidate. A discrepancy with
+code or vectors should be investigated and recorded before release.
 
-| Document | What it covers |
-|----------|----------------|
-| [SECURITY.md](../SECURITY.md) | Supported versions, private vulnerability reporting, security scope, and what v0 does **not** protect |
-| [CONTRIBUTING.md](../CONTRIBUTING.md) | Compatibility rules, development setup, pull-request requirements, code style, testing and review expectations |
-
-## Reading order
-
-1. **New contributor:** [architecture.md](architecture.md) → [format-v0.md](format-v0.md) → [roadmap.md](roadmap.md).
-2. **Implementing the Rust port:** [format-v0.md](format-v0.md) first; it is the
-   contract. Then follow the milestones in [roadmap.md](roadmap.md) and check
-   the release gate in [v1-criteria.md](v1-criteria.md).
-3. **Using the Rust CLI:** see [installation and examples](../README.md#rust-development-build).
-4. **Contributing or reporting a vulnerability:** [CONTRIBUTING.md](../CONTRIBUTING.md)
-   and [SECURITY.md](../SECURITY.md).
-5. **Checking what changed:** [CHANGELOG.md](../CHANGELOG.md).
-
-## Status
-
-Terms follow [roadmap.md §14](roadmap.md#14-versioning-and-release-policy):
-the **format version** (`v0`, `v2`, …) is independent of the **release line**
-(`0.x`, `1.x`, `2.x`).
-
-- **Generation 0 — Python, format v0:** frozen, archived in
-  [`legacy/`](../legacy), used as the compatibility oracle. There is no SemVer
-  release line; it is tagged `legacy-v0`.
-- **1.x (Rust, format v0):** development builds support encode, decode and
-  inspect. [v1-criteria.md](v1-criteria.md) records remaining release checks.
-- **2.x / format v2 (encrypted):** design only. AEAD, container header,
-  arithmetic coding and erasure coding are specified in
-  [roadmap.md §13](roadmap.md#13-format-v2--encrypted-authenticated-error-corrected-post-10).
-  The full versioning policy is in
-  [roadmap.md §14](roadmap.md#14-versioning-and-release-policy).
+The frozen [Python reference](../legacy) at `legacy-v0` is the v0 oracle.
+Rust 1.x targets the same format. There is no wire format 1.

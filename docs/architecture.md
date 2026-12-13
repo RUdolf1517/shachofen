@@ -1,8 +1,7 @@
 # Shachofen architecture and Python v0 audit
 
-This document records how the original implementation works, what it depends
-on, and what we measured before starting the Rust rewrite. It is the factual
-basis for [`roadmap.md`](roadmap.md) and [`format-v0.md`](format-v0.md).
+See the [current Rust implementation](#rust-workspace) and [profile measurements](benchmarks.md).
+Sections 1–8 record the frozen Python baseline.
 
 Audited on 2026-12-07 against commit `7b84584` (the default branch, now `main`).
 
@@ -90,13 +89,13 @@ every 8 bits → one output byte
 
 | Dependency | Version used | Role | Rust replacement |
 |------------|--------------|------|------------------|
-| `python-chess` | 2.0.0 | move generation, legality, PGN parse/write, draw/material rules | `shakmaty` (+ `shakmaty::pgn` or `pgn-reader`) |
+| `python-chess` | 2.0.0 | move generation, legality, PGN parse/write, draw/material rules | `cozy-chess` and the bounded mainline parser |
 | Python stdlib | 3.15 | `argparse`, `io`, `math`, `time` | `clap`, `std::io`, integer math, `std::time` |
 
 `requirements.txt` pins nothing (`chess`), so a fresh install can silently pick
 a different python-chess version. This is a reproducibility risk for the
-compatibility oracle; the Rust project must pin its chess crate and record the
-oracle version in fixtures.
+compatibility oracle. Use [the pinned requirements](../tools/requirements-oracle.txt)
+and the committed Cargo lockfile for reproduction.
 
 ---
 
@@ -184,6 +183,24 @@ The Rust port must preserve, bit for bit:
 
 Everything else — PGN headers, SAN formatting, progress messages, memory
 layout, threading — is free to change.
+
+## Rust workspace
+
+| Crate | Responsibility |
+|---|---|
+| [shachofen-core](../crates/shachofen-core/src/lib.rs) | v0 streaming codec, rules and mainline parser |
+| [shachofen-cli](../crates/shachofen-cli/src/main.rs) | Arguments, routing, file publication and diagnostics |
+| [shachofen-v2](../crates/shachofen-v2/src/lib.rs) | Draft binary layout, authenticated records and recovery |
+| [shachofen-carrier](../crates/shachofen-carrier/src/lib.rs) | Range coding, game boundaries and indexed archive segments |
+
+The default CLI links only the v0 codec. With `v2-draft` enabled,
+[dispatch](../crates/shachofen-cli/src/draft.rs) separates v0 from explicit
+encrypted encoding and marked draft input. The encoder determines stored
+length, derives a file key, seals data records, spools parity and emits PGN.
+Decode indexes segments to temporary storage, verifies or repairs each group,
+then releases authenticated stored bytes. Compressed output passes an
+additional frame and length check before publication. See [resource
+limits](v2-review.md#bounds-and-residual-risk) and [trust boundaries](threat-model.md).
 
 ## Rust v0 development implementation
 

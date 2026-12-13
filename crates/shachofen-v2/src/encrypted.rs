@@ -1,4 +1,4 @@
-//! Internal M2 experiment. No stable format or CLI support.
+//! Experimental per-file key schedule for the v2 draft.
 use super::{Chunk, GLOBAL, Header, LOCAL, invalid, seal};
 use aes_gcm::Aes256Gcm;
 use argon2::{Algorithm, Argon2, Block, Params, Version};
@@ -12,7 +12,7 @@ type Cipher = dyn AeadInPlace<NonceSize = U12, TagSize = U16, CiphertextOverhead
 
 pub mod ecc;
 
-const VERSION: u8 = 0x83;
+const VERSION: u8 = 0x87;
 const TAG: usize = 16;
 const MEMORY: u32 = 65536;
 
@@ -46,7 +46,7 @@ impl Credential {
         u8::from(matches!(self, Self::Passphrase(_)))
     }
 
-    fn key(&self, salt: &[u8]) -> io::Result<SecretBox<[u8; 32]>> {
+    fn master_key(&self, salt: &[u8]) -> io::Result<SecretBox<[u8; 32]>> {
         let mut out = SecretBox::<[u8; 32]>::default();
         match self {
             Self::Raw(key) => out.expose_secret_mut().copy_from_slice(key.expose_secret()),
@@ -81,10 +81,7 @@ impl Profile {
         let mut global = header.bytes();
         global[4..8].copy_from_slice(&[VERSION, 1, suite as u8, kdf]);
         global[12..16].copy_from_slice(&header.count.max(1).to_le_bytes());
-        if kdf == 1 {
-            global[32..48].copy_from_slice(&random[..16]);
-        }
-        global[48..60].copy_from_slice(&random[16..]);
+        global[32..60].copy_from_slice(&random);
         seal(&mut global);
         Self {
             header,
@@ -140,13 +137,10 @@ impl Profile {
             }))
     }
 
-    fn nonce(&self, index: u32) -> Nonce {
-        let mut base = [0; 16];
-        base[..12].copy_from_slice(&self.global[48..60]);
-        let sum = u128::from_le_bytes(base) + u128::from(index);
-        let mut result = Nonce::default();
-        result.copy_from_slice(&sum.to_le_bytes()[..12]);
-        result
+    fn nonce(index: u32) -> Nonce {
+        let mut nonce = Nonce::default();
+        nonce[..4].copy_from_slice(&index.to_le_bytes());
+        nonce
     }
 
     fn aad(&self, c: Chunk) -> [u8; GLOBAL + LOCAL] {
@@ -157,8 +151,22 @@ impl Profile {
         aad
     }
 
+    // Layout::apply must finalize the profile before key derivation.
+    fn file_key(&self, credential: &Credential) -> io::Result<SecretBox<[u8; 32]>> {
+        let master = credential.master_key(&self.global[32..48])?;
+        let hkdf =
+            hkdf::Hkdf::<sha2::Sha256>::new(Some(&self.global[32..60]), master.expose_secret());
+        let mut key = SecretBox::<[u8; 32]>::default();
+        hkdf.expand_multi_info(
+            &[b"Shachofen/v2/file-key", &self.global[4..8]],
+            key.expose_secret_mut(),
+        )
+        .map_err(|_| auth())?;
+        Ok(key)
+    }
+
     fn cipher(&self, credential: &Credential) -> io::Result<Box<Cipher>> {
-        let key = credential.key(&self.global[32..48])?;
+        let key = self.file_key(credential)?;
         Ok(match self.suite {
             Suite::ChaCha20Poly1305 => Box::new(ChaCha20Poly1305::new(key.expose_secret().into())),
             Suite::Aes256Gcm => Box::new(Aes256Gcm::new(key.expose_secret().into())),
@@ -167,7 +175,7 @@ impl Profile {
 
     fn encrypt_record(&self, cipher: &Cipher, c: Chunk, data: &mut [u8]) -> io::Result<Tag> {
         cipher
-            .encrypt_in_place_detached(&self.nonce(c.index), &self.aad(c), data)
+            .encrypt_in_place_detached(&Self::nonce(c.index), &self.aad(c), data)
             .map_err(|_| auth())
     }
 
@@ -185,7 +193,7 @@ impl Profile {
             return Err(auth());
         }
         cipher
-            .decrypt_in_place_detached(&self.nonce(c.index), &self.aad(c), data, &tag)
+            .decrypt_in_place_detached(&Self::nonce(c.index), &self.aad(c), data, &tag)
             .map_err(|_| auth())
     }
 
@@ -269,7 +277,12 @@ mod tests {
             (ChaCha20Poly1305, &pass, b"example"),
         ] {
             let h = Header::new(input.len() as u64, 4096).unwrap();
-            let p = Profile::new(h, suite, key.kdf(), std::array::from_fn(|i| i as u8));
+            let salt = if input.is_empty() {
+                [42; 28]
+            } else {
+                std::array::from_fn(|i| i as u8)
+            };
+            let p = Profile::new(h, suite, key.kdf(), salt);
             let mut wire = Vec::new();
             p.write(input, &mut wire, key).unwrap();
             let mut hex = Vec::new();
@@ -285,16 +298,58 @@ mod tests {
     }
 
     #[test]
-    fn nonce_carry_and_wrap() {
-        let p = Profile::new(
-            Header::new(0, 4096).unwrap(),
-            ChaCha20Poly1305,
-            0,
-            [255; 28],
+    fn independent_multirecord_tags() {
+        let mut lines = include_str!("../tests/multirecord.hex").lines();
+        let key = Credential::read_key(&(0..32).collect::<Vec<u8>>()[..]).unwrap();
+        let data = [42; 4113];
+        let header = Header::new(data.len() as u64, 4096).unwrap();
+        for suite in [ChaCha20Poly1305, Aes256Gcm] {
+            let profile = Profile::new(header, suite, key.kdf(), [255; 28]);
+            let mut wire = Vec::new();
+            profile.write(&data[..], &mut wire, &key).unwrap();
+            let end = GLOBAL + LOCAL + 4096 + TAG;
+            let mut hex = Vec::new();
+            for byte in wire[end - TAG..end].iter().chain(&wire[end + LOCAL + 17..]) {
+                write!(hex, "{byte:02x}").unwrap();
+            }
+            assert_eq!(hex, lines.next().unwrap().as_bytes());
+        }
+        assert!(lines.next().is_none());
+    }
+
+    #[test]
+    fn counter_and_key_domains() {
+        assert_eq!(&Profile::nonce(0)[..], &[0; 12]);
+        assert_eq!(
+            &Profile::nonce(257)[..],
+            &[1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
         );
-        assert_eq!(&p.nonce(1)[..], &[0; 12]);
-        assert_eq!(&p.nonce(257)[..], &[0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-        assert_ne!(p.nonce(0), p.nonce(u32::MAX));
+        assert_eq!(&Profile::nonce(u32::MAX)[..4], &[255; 4]);
+        let key = Credential::read_key(&[7; 32][..]).unwrap();
+        let h = Header::new(0, 4096).unwrap();
+        let base = Profile::new(h, ChaCha20Poly1305, 0, [0; 28]);
+        let expected = base.file_key(&key).unwrap();
+        for offset in [4, 5, 6, 7, 32, 59] {
+            let mut other = Profile::new(h, ChaCha20Poly1305, 0, [0; 28]);
+            other.global[offset] ^= 1;
+            assert_ne!(
+                expected.expose_secret(),
+                other.file_key(&key).unwrap().expose_secret()
+            );
+        }
+    }
+
+    #[test]
+    fn retired_profiles_are_rejected() {
+        for version in 0x83..=0x86 {
+            let mut g =
+                Profile::new(Header::new(0, 4096).unwrap(), ChaCha20Poly1305, 0, [0; 28]).global;
+            g[4] = version;
+            seal(&mut g);
+            let mut wire = g.to_vec();
+            wire.resize(GLOBAL + LOCAL + TAG, 0);
+            assert!(Profile::parse(&wire, 0, 0).is_err());
+        }
     }
 
     #[test]

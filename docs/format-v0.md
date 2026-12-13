@@ -181,7 +181,7 @@ either reproduce or deliberately document as a divergence.
 | Q2 | Decoder builds `bin(index)[2:]`, which is `"0"` for index 0, then pads to `k`; for `k == 0` it emits **one** spurious bit. | No (encoder never encodes a move from a one-legal-move position) | Reproduce in strict v0 mode for byte-identical output on arbitrary PGN. |
 | Q3 | Encoder holds the whole input file and all PGN games in memory. | Yes | Do **not** reproduce; stream in Rust. |
 | Q4 | Decoder loads all games before writing. | Yes | Do **not** reproduce; stream game-by-game. |
-| Q5 | No length/checksum: a corrupted or unrelated PGN silently decodes to garbage. | Yes | Keep v0 behaviour; add a v2 container later. |
+| Q5 | No length/checksum: a corrupted or unrelated PGN silently decodes to garbage. | Yes | Preserve v0. Encrypted drafts use a separate container. |
 | Q6 | `int(log2(L))` uses floating point. | Yes | Use integer `floor(log2)`; `L ≤ 218` makes this exact. |
 | Q7 | Encoder looks ahead at most 2 bytes (`k + offset ≤ 14`). | Yes | Keep an equivalent bounded bit window, with a debug assertion. |
 | Q8 | Game splitting depends on python-chess's exact `is_insufficient_material` and `can_claim_draw` semantics. | Yes | Must be parity-tested against python-chess. |
@@ -215,7 +215,7 @@ produce different headers, comments, move numbers and SAN formatting.
 ## Appendix A — Test vectors (v0, python-chess 2.0.0)
 
 These vectors were produced by the frozen Python reference in `legacy/` with
-`python-chess==2.0.0`. They are regression anchors for the Rust port.
+`chess==2.0.0`. They are regression anchors for the Rust port.
 
 **Normative part:** the input bytes and the move sequences. A compatible
 encoder must produce the same number of games and the same move sequence for

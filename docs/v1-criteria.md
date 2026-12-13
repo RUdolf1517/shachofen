@@ -71,13 +71,13 @@ All criteria from [format-v0.md §7](format-v0.md#7-compatibility-criteria):
 | C2 | `python_decode(rust_encode(x)) == x` | differential harness |
 | C3 | `rust_decode(python_encode(x)) == x` | differential harness |
 | C4 | Rust and Python encoders produce the same game count and identical UCI move sequences per game | differential harness |
-| C5 | Malformed input fails with a non-zero exit code, no panic and no partial output | CLI error tests |
+| C5 | Malformed input fails with a non-zero exit code, no panic and no partial output file | CLI error tests |
 | C6 | Empty input and large inputs (≥ 100 MiB) behave correctly; the memory test uses 1 GiB | fixtures + 1 GiB test |
 
 Additional must-pass cases:
 
 - [x] Empty input → one zero-move game; decode → empty file (Q1).
-- [x] One-byte inputs `00`, `ff`, `a5` and `00ff` match the test vectors in
+- [x] Short inputs `00`, `ff`, `a5` and `00ff` match the test vectors in
       [format-v0.md Appendix A](format-v0.md#appendix-a--test-vectors-v0-python-chess-200).
 - [x] The last move of the last game is truncated correctly; the final byte is
       exact.
@@ -88,7 +88,7 @@ Additional must-pass cases:
 - [x] PGN text is not compared byte-for-byte; only game count and move
       sequences are compared.
 - [x] The Python reference still decodes Rust output after a fresh clone with
-      `python-chess==2.0.0`.
+      `chess==2.0.0`.
 
 **Evidence required:** a CI job that runs the Python oracle against the Rust
 binary in both directions and fails on any mismatch.
@@ -100,7 +100,8 @@ binary in both directions and fails on any mismatch.
 - [x] Encoder reads the input incrementally; it does not load the whole file.
 - [x] Decoder reads PGN game by game; it does not hold all games in memory.
 - [ ] Decoder writes complete bytes as they accumulate and never emits partial
-      output on failure.
+      output on failure. This remains open for stdout, which can contain a
+      prefix on failure. File destinations have a separate atomicity check.
 - [x] Output is written atomically: temp file in the destination directory,
       fsync, rename on success, cleanup on failure.
 - [x] Existing output files are not overwritten without `--force`.
@@ -232,6 +233,10 @@ is roughly a 55× encode and 170× decode improvement.
 ---
 
 ## 8. Documentation gate
+
+Run `python3 tools/check_docs.py` for local links and heading anchors in the
+root guides, docs tree and tools guide. Check release examples and links in
+other packaged files separately against the candidate.
 
 - [x] `README.md` explains what v1 is, how to install and run it, and links to
       the format and security limitations.

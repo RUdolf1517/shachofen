@@ -14,7 +14,7 @@ That rule decides most review outcomes before any style question comes up.
 
 For anything larger than a typo:
 
-1. Open an issue (bug report, format proposal, or design question).
+1. Report security issues [privately](SECURITY.md). For other changes open an issue.
 2. Read [`docs/format-v0.md`](docs/format-v0.md) (the compatibility contract),
    the relevant part of [`docs/roadmap.md`](docs/roadmap.md), and, for anything
    on the path to `1.0.0`, the release gate in
@@ -23,7 +23,9 @@ For anything larger than a typo:
    Code written before the contract is usually thrown away, because the
    contract is what reviewers check against.
 4. For anything touching cryptography, key handling, or format v2, read
-   [`SECURITY.md`](SECURITY.md) and expect a security review.
+   [`SECURITY.md`](SECURITY.md), the [wire specification](docs/format-v2.md),
+   [carrier](docs/carrier-v2.md) and [review gates](docs/v2-criteria.md).
+   Run both workspace configurations and regenerate [vectors](docs/test-vectors.md).
 
 No format, cipher suite, or security property may be advertised anywhere
 (README, release notes, `--help`) before its specification, test vectors and
@@ -37,20 +39,24 @@ tests exist.
 
 ```sh
 # Rust 1.88 or newer
-rustup toolchain install 1.88
-cargo build
-cargo test
-cargo clippy --all-targets -- -D warnings
-cargo fmt --check
+rustup toolchain install 1.88.0 --component rustfmt,clippy
+cargo build --locked
+cargo test --locked --workspace
+cargo test --locked --workspace --all-features
+cargo clippy --locked --workspace --all-features --all-targets -- -D warnings
+cargo fmt --all --check
+python3 tools/check_docs.py
 ```
 
 Optional tooling:
 
 ```sh
 cargo +stable install cargo-deny cargo-audit --locked
-cargo +nightly install cargo-fuzz --locked
-cargo deny check
+rustup toolchain install nightly --profile minimal
+cargo +nightly install cargo-fuzz --locked --version 0.13.2
+cargo deny --all-features --locked check
 cargo audit
+cargo audit -f fuzz/Cargo.lock
 ```
 
 ### Python oracle (available now)
@@ -75,11 +81,10 @@ anything.
 ### Fuzzing
 
 ```sh
-cargo install cargo-fuzz --locked
-cd fuzz && cargo +nightly fuzz run decode
+bash tools/fuzz-review.sh decode 60
 ```
 
-Fuzz targets must never panic on untrusted input; they may only return errors.
+See [fuzzing](docs/fuzzing.md) for the six harnesses and evidence policy.
 
 The build must work offline (`cargo build --offline`) and must not require a C
 compiler for the default feature set.
@@ -121,13 +126,13 @@ short version:
 - **C3** `rust_decode(python_encode(x)) == x`
 - **C4** Rust and Python encoders produce the same game count and identical
   move sequences per game.
-- **C5** Malformed input fails with a non-zero exit code and no partial output;
-  no panics.
+- **C5** Malformed input fails with a non-zero exit code, no panic and no
+  partial output file. Discard failed stdout streams.
 - **C6** Empty and very large inputs behave correctly.
 
 PGN text is **not** part of the contract. Different writers may emit different
-headers, move numbers and SAN formatting. Never compare PGN text byte-for-byte;
-compare game count and move sequences.
+headers, move numbers and SAN formatting. For v0 compare game count and move sequences. The draft carrier has
+separate canonical byte fixtures.
 
 The following v0 quirks are intentional and must be preserved:
 
@@ -135,7 +140,7 @@ The following v0 quirks are intentional and must be preserved:
 - the last move of the last game is truncated to the byte remainder;
 - moves are sorted by UCI string, not by library order.
 
-If you believe a quirk should change, propose a v2 format. Do not silently
+If you believe a quirk should change, propose a separately versioned change. Do not silently
 change v0.
 
 ---

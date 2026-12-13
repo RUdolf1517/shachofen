@@ -18,13 +18,13 @@ back losslessly.
 |-----------:|----------------|-----------|--------------|
 | 0 | Python reference in [`legacy/`](legacy) | v0 | tag `legacy-v0` |
 | 1 | Rust rewrite (in progress) | v0 | `1.x.y` |
-| 2 | Rust + encrypted format (planned) | v0 and v2 | `2.x.y` |
+| 2 | Rust + experimental encrypted format | v0 and v2 | `2.x.y` |
 
 There is **no format v1**: the Rust rewrite is a new implementation of format
 v0. See [Versioning and release policy](docs/roadmap.md#14-versioning-and-release-policy)
 for the full rules.
 
-## How it works
+## How v0 works
 
 Every legal move in a position is assigned a binary code based on its index in
 the lexicographically sorted list of legal moves. The file's bits are consumed
@@ -61,7 +61,7 @@ cmp legacy/test/krabs.png recovered.png
 shachofen encode legacy/test/test.txt - | shachofen decode - -
 ```
 
-Both commands accept `--format v0`, `--stats`, `-q` / `--quiet` and
+Encode and decode accept `--format v0`, `--stats`, `-q` / `--quiet` and
 `-f` / `--force`. Files are created through a temporary file in the
 destination directory. Replacement requires `--force`. A dash selects stdin
 or stdout. Streamed stdout cannot be rolled back after an error. Check the
@@ -86,9 +86,11 @@ See the [verification instructions](tools/README.md) and
 
 ## Frozen Python reference
 
+Use Python 3.12 in a virtual environment and the pinned oracle dependency.
+
 ```sh
 cd legacy
-pip install -r requirements.txt   # reference version: python-chess 2.0.0
+python -m pip install -r ../tools/requirements-oracle.txt
 
 # Encode a file into PGN
 python cli.py encode input_file.ext output.pgn
@@ -101,13 +103,15 @@ See [`legacy/README.md`](legacy/README.md) for the original notes.
 
 ## Documentation
 
+[User guide](docs/user-guide.md) · [Руководство на русском](docs/ru.md) · [Migration](docs/user-guide.md#compatibility-and-migration) · [v2 release criteria](docs/v2-criteria.md)
+
 | Document | Contents |
 |----------|----------|
 | [docs/README.md](docs/README.md) | Documentation index |
-| [docs/roadmap.md](docs/roadmap.md) | Rust rewrite plan, milestones and the v2 encrypted format design |
+| [docs/roadmap.md](docs/roadmap.md) | Milestones and release policy |
 | [docs/v1-criteria.md](docs/v1-criteria.md) | Release gate for the Rust `1.0.0` implementation of format v0 |
 | [docs/format-v0.md](docs/format-v0.md) | Bit-format specification and test vectors |
-| [docs/architecture.md](docs/architecture.md) | Python implementation audit and baseline |
+| [docs/architecture.md](docs/architecture.md) | Rust architecture and Python baseline |
 | [SECURITY.md](SECURITY.md) | Security policy and vulnerability reporting |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Contribution and compatibility rules |
 | [CHANGELOG.md](CHANGELOG.md) | Release history |
@@ -116,9 +120,8 @@ See [`legacy/README.md`](legacy/README.md) for the original notes.
 
 Format v0 is **not encryption**: it has no key, no confidentiality and no
 integrity protection. It is steganographic encoding, and anyone who knows the
-scheme can decode a v0 PGN. Authenticated encryption (ChaCha20-Poly1305 or
-AES-256-GCM) is planned for format v2 — see
-[docs/roadmap.md](docs/roadmap.md#13-format-v2--encrypted-authenticated-error-corrected-post-10).
+scheme can decode a v0 PGN. The [v2 draft](docs/format-v2.md) supports ChaCha20-Poly1305 and
+AES-256-GCM for synthetic tests. Read the [threat model](docs/threat-model.md).
 
 Please report vulnerabilities privately according to [SECURITY.md](SECURITY.md),
 not in a public issue.
@@ -126,12 +129,12 @@ not in a public issue.
 ## Repository layout
 
 ```
-crates/          Rust core and CLI workspace
-tools/           Python compatibility oracle
+crates/          Rust core, CLI, draft container and chess carrier
+tools/           Oracle, vectors, fuzzing and benchmarks
 tests/fixtures/  golden payloads, PGNs and SHA-256 manifest
 docs/            design, format spec, roadmap, v1 criteria and v2 design
 legacy/          frozen Python implementation and sample payloads
-.github/         issue and pull-request templates
+.github/         CI, validation, packaging and templates
 SECURITY.md      security policy and private vulnerability reporting
 CONTRIBUTING.md  compatibility rules and contribution workflow
 CHANGELOG.md     release history

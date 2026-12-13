@@ -34,7 +34,7 @@ fn roundtrip_and_freshness() {
             let data: Vec<_> = (0..n).map(|i| (i % 251) as u8).collect();
             let a = pack(&data, suite);
             let b = pack(&data, suite);
-            assert_ne!(a[48..60], b[48..60]);
+            assert_ne!(a[32..60], b[32..60]);
             assert_ne!(a[84..], b[84..]);
             let mut out = Vec::new();
             decrypt(&a, &mut out, n, &key()).unwrap();
@@ -114,6 +114,6 @@ fn fresh_salts_and_wrong_password() {
         .unwrap();
     }
     assert_ne!(a[32..48], b[32..48]);
-    assert_ne!(a[48..60], b[48..60]);
+    assert_ne!(a[32..60], b[32..60]);
     reject(&a, &Credential::Passphrase(b"wrong".to_vec().into()), 3);
 }
