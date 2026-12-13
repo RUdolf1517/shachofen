@@ -60,34 +60,29 @@ fn tags_and_move_numbers() {
 }
 
 #[test]
-fn bit_io_retries_interrupts_and_reports_errors() {
-    use shachofen_core::bits::{BitReader, BitWriter};
-    use std::io::{self, ErrorKind, Read, Write};
-    struct Stream(u8);
-    impl Read for Stream {
-        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-            self.0 += 1;
-            match self.0 {
-                1 => Err(ErrorKind::Interrupted.into()),
-                2 => {
-                    buf[0] = 0xad;
-                    Ok(1)
-                }
-                _ => Err(ErrorKind::BrokenPipe.into()),
-            }
-        }
-    }
-    impl Write for Stream {
-        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
-            Err(ErrorKind::WriteZero.into())
-        }
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
-    }
-    let mut r = BitReader::new(Stream(0));
-    assert_eq!(r.take_bits(8).unwrap(), (0xad, 8));
-    assert_eq!(r.take_bits(1).unwrap_err().kind(), ErrorKind::BrokenPipe);
-    let mut w = BitWriter::new(Stream(0));
-    assert_eq!(w.push(0, 8).unwrap_err().kind(), ErrorKind::WriteZero);
+fn strict_v0_preserves_the_forced_move_bit() {
+    // Golden output from legacy/decode.py. After 55 bits the only legal
+    // reply to Qg6+ is hxg6. Python pads index zero as "0" even at width 0.
+    let pgn = b"1. d3 f6 2. Bh6 c5 3. b4 b6 4. e4 f5 5. a4 c4 6. Qg4 Na6 7. Qg6+ hxg6 *";
+    let opts = shachofen_core::DecodeOptions {
+        strict_v0: true,
+        ..Default::default()
+    };
+    let mut output = Vec::new();
+    decode(&pgn[..], &mut output, &opts).unwrap();
+    assert_eq!(output, [0x8d, 0xb6, 0x63, 0xef, 0x0b, 0x30, 0xfa]);
+    assert!(matches!(
+        decode(&pgn[..], std::io::sink(), &Default::default()),
+        Err(shachofen_core::Error::Invalid(_))
+    ));
+}
+
+#[test]
+fn empty_games_do_not_reorder_or_trim_pending_bits() {
+    // Each game contributes four bits. The batch limit is 256 games.
+    let pgn = format!("1. a3 *\n{}1. a4 *\n*", "*\n".repeat(256));
+    let mut output = Vec::new();
+    let stats = decode(pgn.as_bytes(), &mut output, &Default::default()).unwrap();
+    assert_eq!((stats.games, stats.moves), (259, 2));
+    assert_eq!(output, [1]);
 }

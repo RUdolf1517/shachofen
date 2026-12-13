@@ -29,6 +29,13 @@ jobs:
       - run: cargo test --locked --workspace
       - run: cargo run --locked -p shachofen-cli -- --help
 
+  bit-coverage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: rustup toolchain install nightly --profile minimal --component llvm-tools-preview
+      - run: bash tools/bit-coverage.sh
+
   oracle:
     runs-on: ubuntu-latest
     steps:

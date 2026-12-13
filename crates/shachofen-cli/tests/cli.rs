@@ -178,3 +178,55 @@ fn replacing_a_link_never_writes_through_to_its_target() {
     assert_eq!(fs::read(link).unwrap(), [0]);
     assert_eq!(fs::read(original).unwrap(), b"old");
 }
+
+#[test]
+fn late_failure_cleans_up_after_the_writer_has_flushed() {
+    let dir = tempfile::tempdir().unwrap();
+    let dst = dir.path().join("payload");
+    let mut pgn = "1. a3 a5 *\n".repeat(258);
+    pgn.push_str("1. e5 *");
+    for existing in [false, true] {
+        if existing {
+            fs::write(&dst, b"preserve me").unwrap();
+        }
+        cli()
+            .args(["decode", "-f", "-"])
+            .arg(&dst)
+            .write_stdin(pgn.as_bytes())
+            .assert()
+            .code(4);
+        if existing {
+            assert_eq!(fs::read(&dst).unwrap(), b"preserve me");
+        }
+        assert_eq!(
+            dir.path().read_dir().unwrap().count(),
+            usize::from(existing)
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn unwritable_destination_directory_leaves_no_output() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let dst = dir.path().join("payload");
+    let original = fs::metadata(dir.path()).unwrap().permissions();
+    fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o500)).unwrap();
+    // Privileged test users may still have write access. Exercise a
+    // missing parent in that case so failure and cleanup are still checked.
+    let output = match tempfile::tempfile_in(dir.path()) {
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => dst,
+        Ok(_) => dir.path().join("missing/payload"),
+        Err(e) => panic!("unexpected directory probe error: {e}"),
+    };
+    let result = cli()
+        .args(["decode", "-"])
+        .arg(&output)
+        .write_stdin("1. a3 a5 *")
+        .assert();
+    fs::set_permissions(dir.path(), original).unwrap();
+    result.code(1);
+    assert!(!output.exists());
+    assert_eq!(dir.path().read_dir().unwrap().count(), 0);
+}

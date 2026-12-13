@@ -24,6 +24,15 @@ subset of this gate.
   tested the same source tree on Linux and macOS (x86-64 and ARM64) and
   Windows x86-64. All five unpacked executables passed the 11 golden cases
   and overwrite checks. These are development artifacts.
+- [Additional CLI and rules tests](https://github.com/RUdolf1517/shachofen/actions/runs/49080035827)
+  cover forced replacement, read-only symlink targets, invalid options and
+  explicit positions for mate, stalemate, castling, en passant and promotion.
+- [Extended compatibility](https://github.com/RUdolf1517/shachofen/actions/runs/49080014137/job/150972678740)
+  passed on 10,000 random payloads, all legacy media and a 100 MiB SHA-256
+  round trip (597.09 KiB/s encode and 3651.21 KiB/s decode on the runner).
+- [Dependency audit](https://github.com/RUdolf1517/shachofen/actions/runs/49080014137/job/150972678749)
+  passed cargo-audit and cargo-deny. The duplicate Windows package versions
+  are documented in the [verification guide](../tools/README.md#dependency-checks).
 - [Development measurements](architecture.md#development-measurements)
   cover 1 MiB runs. Keep the 1 GiB memory gate, long fuzzing and release
   approval open until the corresponding evidence is available.
@@ -72,9 +81,9 @@ Additional must-pass cases:
       [format-v0.md Appendix A](format-v0.md#appendix-a--test-vectors-v0-python-chess-200).
 - [x] The last move of the last game is truncated correctly; the final byte is
       exact.
-- [ ] Games ending by checkmate, stalemate, insufficient material, fifty-move
+- [x] Games ending by checkmate, stalemate, insufficient material, fifty-move
       rule and threefold repetition split at exactly the same points as Python.
-- [ ] Castling, promotion (all four pieces), en passant and underpromotion
+- [x] Castling, promotion (all four pieces), en passant and underpromotion
       produce the same sorted UCI order as python-chess.
 - [x] PGN text is not compared byte-for-byte; only game count and move
       sequences are compared.
@@ -98,7 +107,7 @@ binary in both directions and fails on any mismatch.
 - [x] `-` works for stdin/stdout in both directions.
 - [x] Progress and diagnostics go to stderr; stdout stays clean when output is
       `-`.
-- [ ] `--stats` prints games, moves, input bytes and output bytes to stderr.
+- [x] `--stats` prints games, moves, input bytes and output bytes to stderr.
 - [x] `--quiet` suppresses non-error output.
 - [x] Deterministic: the same input and version produce the same game count and
       move sequences.
@@ -108,7 +117,7 @@ binary in both directions and fails on any mismatch.
       typed error.
 - [ ] No integer overflow on lengths or counts; use checked arithmetic where a
       value comes from input.
-- [ ] The full `legacy/test/` corpus round-trips, including the 40 MB GIF.
+- [x] The full `legacy/test/` corpus round-trips, including the 40 MB GIF.
 
 ---
 
@@ -152,7 +161,7 @@ missing key). v1 must not use them.
 - [x] `--help` documents the format, the security limitation and every exit
       code.
 - [x] `--version` reports `shachofen <semver>` plus `format v0`.
-- [ ] Unknown flags and missing arguments exit with code 2.
+- [x] Unknown flags and missing arguments exit with code 2.
 - [x] A failure never leaves a partial output file behind.
 - [x] Overwriting is refused with a clear message unless `--force` is given.
 
@@ -194,7 +203,7 @@ is roughly a 55× encode and 170× decode improvement.
 - [x] `cargo clippy --all-targets -- -D warnings` is clean.
 - [x] `cargo fmt --check` is clean.
 - [x] MSRV is pinned in `rust-toolchain.toml` and tested in CI.
-- [ ] `cargo deny check` and `cargo audit` are clean, or every advisory is
+- [x] `cargo deny check` and `cargo audit` are clean, or every advisory is
       documented.
 - [ ] Dependencies are minimal and licences are compatible with MIT.
 - [ ] No path traversal, arbitrary overwrite or unsafe symlink handling.
@@ -212,9 +221,9 @@ is roughly a 55× encode and 170× decode improvement.
 - [x] Golden fixtures with a SHA-256 manifest and recorded python-chess version.
 - [ ] Differential tests C1–C6 in CI.
 - [x] Property tests for arbitrary byte strings and random positions.
-- [ ] CLI integration tests: stdin/stdout, `--force`, `--quiet`, `--stats`,
+- [x] CLI integration tests: stdin/stdout, `--force`, `--quiet`, `--stats`,
       exit codes, atomic writes, Windows rename.
-- [ ] Corrupted/refusal cases: truncated PGN, illegal move, bad UTF-8 path,
+- [x] Corrupted/refusal cases: truncated PGN, illegal move, bad UTF-8 path,
       read-only output, missing input.
 - [x] CI green on Linux, macOS and Windows, on stable and MSRV.
 - [ ] Tests do not use the network or the clock and clean up temp directories.
@@ -226,7 +235,7 @@ is roughly a 55× encode and 170× decode improvement.
 
 - [x] `README.md` explains what v1 is, how to install and run it, and links to
       the format and security limitations.
-- [ ] `docs/README.md` indexes every document.
+- [x] `docs/README.md` indexes every document.
 - [x] `docs/format-v0.md` is normative and includes the test-vector appendix.
 - [ ] `docs/architecture.md` reflects the shipped architecture and baseline.
 - [x] `docs/roadmap.md` status is updated; completed milestones are marked.

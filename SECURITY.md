@@ -58,7 +58,7 @@ to the investigation; a minimal, non-sensitive reproducer is preferred.
 ## Scope
 
 Reports about any default or opt-in Shachofen feature are welcome. This includes
-the current Python tool, the planned Rust implementation, and the v2 format.
+the frozen Python tool, the Rust development build, and the proposed v2 format.
 
 ### Format v0 / 1.x (encoding only)
 
