@@ -1,5 +1,10 @@
 [licenses]
-exceptions = [{ name = "subtle", version = "=2.6.1", allow = ["BSD-3-Clause"] }]
+exceptions = [
+    { name = "subtle", version = "=2.6.1", allow = ["BSD-3-Clause"] },
+    { name = "zstd", version = "=0.13.6", allow = ["BSD-3-Clause"] },
+    { name = "zstd-safe", version = "=7.4.2", allow = ["BSD-3-Clause"] },
+    { name = "zstd-sys", version = "=2.2.0", allow = ["BSD-3-Clause", "BSD-2-Clause"] },
+]
 allow = ["MIT", "Apache-2.0", "Unicode-3.0"]
 
 [sources]

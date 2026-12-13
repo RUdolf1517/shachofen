@@ -237,10 +237,11 @@ subsets are searched. Parity is dispensable when all data verifies.
    Success returns reconstructed data indices. No plaintext is written before
    all groups verify. Stage output separately to handle write errors.
 
-The API retains ciphertext and parity in memory, plus repaired records during
+The in-memory API retains ciphertext and parity in memory, plus repaired records during
 verification. Temporary Reed–Solomon buffers scale with one group. Caller-owned
-PGN input can be substantially larger. Streaming archive storage, external
-review and broader tamper testing remain open.
+PGN input can be substantially larger. For file-backed operation use `Encoder::write`,
+`archive::read_into` and `Archive::decrypt_with_repairs` with an append-only
+`Records` store. Empty slots must stay at the same indices across reads.
 
 ### Checks
 
@@ -254,3 +255,26 @@ Tests cover every pair of missing slots in an 8+2 group, a separate 2+2 field
 calculation, partial groups, multiple groups, valid-CRC forged parity, PGN
 loss and rejection without output. The fuzz harness mutates a synthetic
 encrypted archive and checks for exact recovery or an empty destination.
+
+## Compressed drafts 0x85 and 0x86
+
+The optional CLI flag `--compress` selects 0x85 (flags 5, no parity) or
+0x86 (flags 7, with parity). They inherit 0x83 and 0x84 respectively, with
+flag bit 2 set before computing the header CRC and authenticating the header.
+Uncompressed 0x83 and 0x84 remain unchanged. Reject noncanonical pairs.
+Never infer compression from decrypted bytes.
+
+The stored stream is the original length as a little-endian u64 followed by
+one standard Zstd frame, even for empty input. Encode at level 3 without
+a dictionary. Offset 16 of the global header contains the stored length,
+including the eight-byte prefix. Split this stream into fixed-size chunks,
+then apply AEAD and optional parity exactly as before. The original length
+is encrypted. The compressed length remains observable.
+
+The library returns the authenticated stored stream. The CLI checks all
+data tags before parsing the prefix, enforces a 1 GiB original length limit
+and an 8 MiB Zstd window, and checks for exact output length and EOF.
+Reject skippable frames, concatenation, truncation and trailing bytes.
+A single frame improves compression across chunk boundaries at the cost
+of random access to the decompressed data. Temporary storage requirements
+and failure handling are documented in the [review guide](v2-review.md).

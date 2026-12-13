@@ -1,4 +1,6 @@
 //! Opt-in M5 experiment. Never infer v0 after a v2 failure.
+mod compression;
+mod storage;
 use super::{Action, Paths, open_input, output};
 use clap::Args;
 use shachofen_carrier::archive;
@@ -6,18 +8,22 @@ use shachofen_v2::{
     DEFAULT_SIZE, Header,
     encrypted::{
         Credential, Suite,
-        ecc::{Archive, Layout, Status, encrypt},
+        ecc::{Archive, Encoder, Layout, Records, Status},
     },
 };
 use std::{
     fs::File,
-    io::{self, BufWriter, Read, Write},
+    io::{self, BufWriter, Read, Seek, Write},
     path::{Path, PathBuf},
 };
+use storage::Spool;
 use zeroize::Zeroizing;
 
-const LIMIT: u64 = 8 << 20;
-const TEXT_LIMIT: u64 = 256 << 20;
+const LIMIT: u64 = 1 << 30;
+// Allow Zstd expansion on incompressible input, including framing.
+const STORED_LIMIT: u64 = LIMIT + (16 << 20);
+const MAX_RECORDS: usize = 2 * (STORED_LIMIT as usize / 4096) + 8;
+const TEXT_LIMIT: u64 = 256 << 30;
 const KEY: Failure = Failure(7, "missing or invalid key");
 const AUTH: Failure = Failure(5, "authentication failed");
 const FORMAT: Failure = Failure(3, "invalid draft v2 format");
@@ -47,6 +53,9 @@ pub struct Options {
     /// Encode with AES-256-GCM instead of ChaCha20-Poly1305.
     #[arg(long)]
     aes: bool,
+    /// Compress with Zstd before encryption. Reveals compressed length.
+    #[arg(long)]
+    compress: bool,
 }
 
 impl Options {
@@ -75,50 +84,69 @@ impl Options {
         Ok(Credential::Passphrase(std::mem::take(&mut *secret).into()))
     }
     fn encoding_flags(&self) -> bool {
-        self.aes || self.chunk_size.is_some() || self.ecc.is_some()
+        self.compress || self.aes || self.chunk_size.is_some() || self.ecc.is_some()
     }
 }
 
-fn read(path: &Path) -> Result<Archive> {
+fn read(path: &Path) -> Result<Archive<Spool>> {
     let mut src = io::BufReader::new(open_input(path)?.take(TEXT_LIMIT + 1));
-    let a = archive::read_stream(&mut src, LIMIT, 4096).map_err(|e| match e {
-        shachofen_core::Error::Io(e) if e.kind() != io::ErrorKind::InvalidData => e.into(),
-        _ => FORMAT,
-    })?;
+    let a = archive::read_into(&mut src, STORED_LIMIT, MAX_RECORDS, Spool::new()?).map_err(
+        |e| match e {
+            shachofen_core::Error::Io(e) if e.kind() != io::ErrorKind::InvalidData => e.into(),
+            _ => FORMAT,
+        },
+    )?;
     if src.get_ref().limit() == 0 {
         return Err(FORMAT);
     }
     Ok(a)
 }
-fn verify(a: &Archive, key: &Credential, out: impl Write) -> Result<Vec<u32>> {
-    let status = a.inspect(LIMIT).map_err(|_| FORMAT)?;
-    a.decrypt(out, LIMIT, key).map_err(|e| {
-        if e.kind() != io::ErrorKind::InvalidData {
-            return e.into();
-        }
-        if status.contains(&Status::Missing) {
-            Failure(6, "unrecoverable missing or malformed records")
-        } else {
-            AUTH
-        }
-    })
+fn verify(a: &Archive<Spool>, key: &Credential, mut out: impl Write) -> Result<Vec<u32>> {
+    let status = a.inspect(STORED_LIMIT).map_err(|_| FORMAT)?;
+    let mut frame = if a.compressed() {
+        Some(tempfile::tempfile()?)
+    } else {
+        None
+    };
+    let (dst, limit): (&mut dyn Write, u64) = match &mut frame {
+        Some(file) => (file, STORED_LIMIT),
+        None => (&mut out, LIMIT),
+    };
+    let repaired = a
+        .decrypt_with_repairs(dst, limit, key, Spool::new()?)
+        .map_err(|e| {
+            if e.kind() != io::ErrorKind::InvalidData {
+                return e.into();
+            }
+            if status.contains(&Status::Missing) {
+                Failure(6, "unrecoverable missing or malformed records")
+            } else {
+                AUTH
+            }
+        })?;
+    if let Some(mut file) = frame {
+        file.rewind()?;
+        compression::unpack(file, out)?;
+    }
+    Ok(repaired)
 }
 fn inspect(path: &Path, opts: &Options) -> Result<()> {
     let a = read(path)?;
-    let status = a.inspect(LIMIT).map_err(|_| FORMAT)?;
+    let status = a.inspect(STORED_LIMIT).map_err(|_| FORMAT)?;
     let mut out = io::stdout().lock();
     let g = &a.global;
     let field = |i: usize| u32::from_le_bytes([g[i], g[i + 1], g[i + 2], g[i + 3]]);
     writeln!(
         out,
-        "draft={:#x} cipher={} kdf={} chunk_size={} data={} group={} parity={}",
+        "draft={:#x} cipher={} kdf={} chunk_size={} data={} group={} parity={} compression={}",
         g[4],
         g[6],
         g[7],
         field(8),
         field(12),
         field(24),
-        field(28)
+        field(28),
+        if a.compressed() { "zstd" } else { "none" }
     )?;
     for (i, s) in status.iter().enumerate() {
         writeln!(out, "record={i} status={s:?}")?;
@@ -136,22 +164,18 @@ fn convert(p: &Paths, encode: bool) -> Result<()> {
     let key = opts.credential()?;
     output(p, |out| {
         if encode {
-            // The authenticated global header commits to the length before
-            // any records are read. Only a pipe needs bounded staging.
-            let mut staged = Zeroizing::new(Vec::new());
-            let (input, len): (Box<dyn Read + '_>, u64) = if p.input.as_os_str() == "-" {
-                staged.reserve_exact(LIMIT as usize + 1);
-                open_input(&p.input)?
-                    .take(LIMIT + 1)
-                    .read_to_end(&mut staged)?;
-                (Box::new(staged.as_slice()), staged.len() as u64)
+            let (input, len) = if p.input.as_os_str() == "-" || opts.compress {
+                compression::prepare(open_input(&p.input)?, opts.compress)?
             } else {
                 let file = File::open(&p.input)?;
                 let len = file.metadata()?.len();
-                (Box::new(file), len)
+                if len > LIMIT {
+                    return Err(Failure(2, "input exceeds 1 GiB"));
+                }
+                (file, len)
             };
-            if len > LIMIT {
-                return Err(Failure(2, "draft input exceeds 8 MiB"));
+            if len > STORED_LIMIT {
+                return Err(USAGE);
             }
             let h = Header::new(len, opts.chunk_size.unwrap_or(DEFAULT_SIZE)).map_err(|_| USAGE)?;
             let layout = Layout::new(8, opts.ecc.unwrap_or(2)).map_err(|_| USAGE)?;
@@ -160,21 +184,26 @@ fn convert(p: &Paths, encode: bool) -> Result<()> {
             } else {
                 Suite::default()
             };
-            let a = encrypt(input, h, suite, &key, layout)?;
             let mut writer = BufWriter::new(out);
-            archive::write(&a, &mut writer).map_err(|e| match e {
-                shachofen_core::Error::Io(e) => e.into(),
-                _ => FORMAT,
+            let records = Encoder {
+                header: h,
+                suite,
+                layout,
+                compressed: opts.compress,
+            }
+            .write(input, &key, Spool::new()?, |id, bytes| {
+                shachofen_carrier::encode(bytes, id, &mut writer).map_err(io::Error::other)?;
+                Ok(())
             })?;
             writer.flush()?;
             if p.stats && !p.quiet {
-                eprintln!("records={}", a.records.len())
+                eprintln!("records={records}")
             }
         } else {
             let a = read(&p.input)?;
             let repaired = verify(&a, &key, out)?;
             if !p.quiet && (p.stats || !repaired.is_empty()) {
-                eprintln!("records={} repaired={repaired:?}", a.records.len())
+                eprintln!("records={} repaired={repaired:?}", a.records.count())
             }
         }
         Ok(())

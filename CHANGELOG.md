@@ -11,6 +11,8 @@ version; see [docs/roadmap.md §14](docs/roadmap.md#14-versioning-and-release-po
 
 ### Added
 
+- Stream v2 ciphertext by record, spool parity and repairs on disk, and opt into Zstd before encryption with `--compress`.
+
 - Experimental `v2-draft` CLI feature for authenticated PGN archives, metadata inspection and erasure recovery. See [review limits](docs/v2-review.md).
 
 - Rust development CLI for format v0 with streaming encode and decode,
