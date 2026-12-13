@@ -41,3 +41,10 @@ path = "fuzz_targets/encrypted.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "ecc"
+path = "fuzz_targets/ecc.rs"
+test = false
+doc = false
+bench = false

@@ -760,6 +760,7 @@ length is stored in the chunk header.
   internal draft version and are not released.
 
 ### 13.7 Arithmetic coding
+See the [M3 carrier draft and reproducible benchmark](carrier-v2.md).
 
 v0 wastes up to one bit per move because it uses `floor(log2 L)` instead of
 `log2 L`. v2 replaces the fixed-width index with a **uniform range coder**:
@@ -783,6 +784,7 @@ quadratic in the chunk size and memory-heavy; rejected for streaming.
 v0 and v2 bitstreams are **not** compatible. The version gate is absolute.
 
 ### 13.8 Error correction
+See the [M4 encrypted archive draft](format-v2.md#erasure-coded-draft-0x84) for group layout and recovery limits.
 
 Corruption in a PGN usually destroys or shifts a whole game, not an isolated
 bit. Therefore v2 uses **chunk-level erasure coding**, not bit-level ECC:

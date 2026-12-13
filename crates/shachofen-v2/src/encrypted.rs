@@ -10,6 +10,8 @@ use zeroize::Zeroizing;
 use chacha20poly1305::aead::consts::{U0, U12, U16};
 type Cipher = dyn AeadInPlace<NonceSize = U12, TagSize = U16, CiphertextOverhead = U0>;
 
+pub mod ecc;
+
 const VERSION: u8 = 0x83;
 const TAG: usize = 16;
 const MEMORY: u32 = 65536;
@@ -91,8 +93,8 @@ impl Profile {
         }
     }
 
-    fn parse(wire: &[u8], limit: u64, kdf: u8) -> io::Result<Self> {
-        let g = wire.get(..GLOBAL).ok_or_else(auth)?;
+    // Extract fields only. Each profile must compare the complete canonical header.
+    fn fields(g: &[u8; GLOBAL], limit: u64, kdf: u8) -> io::Result<Self> {
         let suite = match g[6] {
             1 => Suite::ChaCha20Poly1305,
             2 => Suite::Aes256Gcm,
@@ -106,10 +108,23 @@ impl Profile {
         random.copy_from_slice(&g[32..60]);
         let header = Header::new(u64::from_le_bytes(length), u32::from_le_bytes(size))
             .map_err(|_| auth())?;
+        if header.length > limit {
+            return Err(auth());
+        }
+        Ok(Self::new(header, suite, kdf, random))
+    }
+
+    fn parse(wire: &[u8], limit: u64, kdf: u8) -> io::Result<Self> {
+        let g = wire
+            .get(..GLOBAL)
+            .ok_or_else(auth)?
+            .try_into()
+            .map_err(|_| auth())?;
+        let p = Self::fields(g, limit, kdf)?;
+        let header = p.header;
         let expected =
             GLOBAL as u64 + header.length + u64::from(header.count.max(1)) * (LOCAL + TAG) as u64;
-        let p = Self::new(header, suite, kdf, random);
-        if p.global != g || header.length > limit || wire.len() as u64 != expected {
+        if &p.global != g || wire.len() as u64 != expected {
             return Err(auth());
         }
         Ok(p)
@@ -150,6 +165,30 @@ impl Profile {
         })
     }
 
+    fn encrypt_record(&self, cipher: &Cipher, c: Chunk, data: &mut [u8]) -> io::Result<Tag> {
+        cipher
+            .encrypt_in_place_detached(&self.nonce(c.index), &self.aad(c), data)
+            .map_err(|_| auth())
+    }
+
+    fn open_record(
+        &self,
+        cipher: &Cipher,
+        c: Chunk,
+        mut record: &[u8],
+        data: &mut [u8],
+    ) -> io::Result<()> {
+        super::verify_record(&mut record, c, data).map_err(|_| auth())?;
+        let mut tag = Tag::default();
+        record.read_exact(&mut tag).map_err(|_| auth())?;
+        if !record.is_empty() {
+            return Err(auth());
+        }
+        cipher
+            .decrypt_in_place_detached(&self.nonce(c.index), &self.aad(c), data, &tag)
+            .map_err(|_| auth())
+    }
+
     fn write(
         &self,
         mut src: impl Read,
@@ -162,9 +201,7 @@ impl Profile {
         for c in self.records() {
             let data = &mut buf[..c.length as usize];
             src.read_exact(data)?;
-            let tag = cipher
-                .encrypt_in_place_detached(&self.nonce(c.index), &self.aad(c), data)
-                .map_err(|_| auth())?;
+            let tag = self.encrypt_record(&*cipher, c, data)?;
             dst.write_all(&c.bytes(data))?;
             dst.write_all(data)?;
             dst.write_all(&tag)?;
@@ -201,12 +238,11 @@ pub fn decrypt(
         let mut src = &wire[GLOBAL..];
         for c in p.records() {
             let data = &mut buf[..c.length as usize];
-            super::verify_record(&mut src, c, data).map_err(|_| auth())?;
-            let mut tag = Tag::default();
-            src.read_exact(&mut tag).map_err(|_| auth())?;
-            cipher
-                .decrypt_in_place_detached(&p.nonce(c.index), &p.aad(c), data, &tag)
-                .map_err(|_| auth())?;
+            let (record, rest) = src
+                .split_at_checked(LOCAL + data.len() + TAG)
+                .ok_or_else(auth)?;
+            p.open_record(&*cipher, c, record, data)?;
+            src = rest;
             if release {
                 dst.write_all(data)?;
             }

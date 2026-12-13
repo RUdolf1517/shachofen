@@ -109,8 +109,8 @@ The fuzz target requires accepted streams to re-encode byte for byte.
 ## Encrypted draft 0x83
 
 Experimental binary API in `shachofen_v2::encrypted`. Use synthetic inputs.
-No independent security review, PGN transport, password prompt, release reader,
-ECC, padding or compression is available. The profiles are disjoint and never
+No independent security review, password prompt, release reader,
+padding or compression is available. See draft 0x84 below for ECC and PGN. The profiles are disjoint and never
 retry each other. The 1.x CLI has no dependency on this crate.
 
 ### Encoding
@@ -178,3 +178,79 @@ cargo +nightly fuzz run encrypted -- -max_total_time=30
 
 The fuzz target uses a public test key and checks that rejected inputs produce
 no output. Password verification is exercised separately in deterministic tests.
+
+## Erasure-coded draft 0x84
+
+This internal profile combines M2 encrypted records with the [M3 chess
+carrier](carrier-v2.md). Use synthetic data only. It has no CLI or release
+compatibility guarantee.
+
+### Layout
+
+Start with the 0x83 encrypted layout. Set byte 4 to 0x84, byte 5 to 3
+(encryption and ECC), little-endian u32 at offset 24 to k (1 through 16)
+and offset 28 to m (1 through 8). Recompute the global checksum before
+encrypting. This binds the group parameters to every data tag. Defaults
+are k = 8, m = 2. Selecting zero parity emits unmodified 0x83.
+
+N counts data records including the authenticated empty record. Store all N
+data records first. Append m parity records for every group of k data records.
+Group g uses parity indices N + g × m through N + (g + 1) × m − 1. Reject
+totals beyond u32. The 64-byte global header has no parity protection.
+
+Each shard has S + 36 bytes, with S the configured plaintext chunk size.
+A data shard contains its local header, ciphertext and tag, then implicit
+zeros. Fill unused slots in the last group with known all-zero shards.
+Never transmit those slots. Encode systematically over GF(256) with modulus
+0x11d using reed-solomon-erasure 6. The generator is a Vandermonde matrix
+with rows evaluated at 0 through k+m−1 multiplied on the right by the inverse
+of its top k rows. Each parity record has a 20-byte local header with both
+lengths equal to S + 36 and standard CRCs, followed by the parity shard.
+There is no parity AEAD tag. Total parity storage is ceil(N/k) × m × (S+56)
+bytes before conversion to games. Even an empty input incurs a full parity
+group if enabled.
+
+### Recovery
+
+Segment 0 contains the global header. Slot i occupies segment i+1. Retain
+absent slots as None, preserving indices. Reject ambiguous routing, including
+duplicate starts, reordered segments and out-of-range IDs. A damaged move
+or missing game can invalidate a whole segment. Broken routing tags or a
+damaged global header can prevent recovery of the archive.
+
+Verify each data record against its expected position, length, CRCs and AEAD
+tag. If any data fails, check parity framing and CRCs and count invalid or
+absent records in that group. More than m erasures returns an error listing
+the failed indices in the first unrecoverable group. Verify zero padding,
+framing, CRCs and AEAD again on every reconstructed data shard. A deliberately
+forged parity shard with a valid CRC may prevent recovery. No alternative
+subsets are searched. Parity is dispensable when all data verifies.
+
+### API and limits
+
+1. Call shachofen_v2::encrypted::ecc::encrypt with a Header, Suite, Credential
+   and Layout. Pass the Archive to shachofen_carrier::archive::write.
+2. Bound the input text size before calling shachofen_carrier::archive::read.
+   Set both maximum plaintext bytes and maximum record count. Header fields
+   are untrusted until the data tags have been verified.
+3. Call Archive::decrypt with the expected credential and plaintext limit.
+   Success returns reconstructed data indices. No plaintext is written before
+   all groups verify. Stage output separately to handle write errors.
+
+The API retains ciphertext and parity in memory, plus repaired records during
+verification. Temporary Reed–Solomon buffers scale with one group. Caller-owned
+PGN input can be substantially larger. Streaming archive storage, external
+review and broader tamper testing remain open.
+
+### Checks
+
+```sh
+cargo test --locked -p shachofen-v2 --test ecc
+cargo test --locked -p shachofen-carrier --test archive
+cargo +nightly fuzz run ecc -- -max_total_time=30
+```
+
+Tests cover every pair of missing slots in an 8+2 group, a separate 2+2 field
+calculation, partial groups, multiple groups, valid-CRC forged parity, PGN
+loss and rejection without output. The fuzz harness mutates a synthetic
+encrypted archive and checks for exact recovery or an empty destination.
