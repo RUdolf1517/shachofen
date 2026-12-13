@@ -14,11 +14,12 @@ path = "src/main.rs"
 clap = { version = "4.5", features = ["derive"] }
 shachofen-core = { path = "../shachofen-core", version = "1.0.0-dev.0" }
 tempfile = "3"
+zstd = { version = "0.13", default-features = false, optional = true }
 [dev-dependencies]
 assert_cmd = "2"
 
 [features]
-v2-draft = ["dep:shachofen-carrier", "dep:shachofen-v2", "dep:zeroize", "dep:rpassword"]
+v2-draft = ["dep:shachofen-carrier", "dep:shachofen-v2", "dep:zeroize", "dep:rpassword", "dep:zstd"]
 
 [dependencies.shachofen-carrier]
 path = "../shachofen-carrier"

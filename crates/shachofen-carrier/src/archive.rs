@@ -1,16 +1,17 @@
 //! Map encrypted archives to independent PGN segments. Header zero is mandatory.
 //! Always call Archive::decrypt before trusting the recovered records.
 use super::{Error, decode, encode};
-use shachofen_v2::encrypted::ecc::{Archive, record_lengths};
+use shachofen_v2::encrypted::ecc::{Archive, Records, record_lengths};
 use std::io::{BufRead, Read, Write};
 
-pub fn write(archive: &Archive, mut dst: impl Write) -> Result<(), Error> {
-    let sizes = record_lengths(&archive.global, u64::MAX, archive.records.len())?;
-    if sizes.len() != archive.records.len() {
+pub fn write<S: Records>(archive: &Archive<S>, mut dst: impl Write) -> Result<(), Error> {
+    let sizes = record_lengths(&archive.global, u64::MAX, archive.records.count())?;
+    if sizes.len() != archive.records.count() {
         return Err(Error::Invalid("wrong record count"));
     }
     encode(&archive.global, 0, &mut dst)?;
-    for (i, (record, size)) in archive.records.iter().zip(sizes).enumerate() {
+    for (i, size) in sizes.into_iter().enumerate() {
+        let record = archive.records.load(i)?;
         let bytes = record
             .as_deref()
             .filter(|r| r.len() == size)
@@ -26,17 +27,25 @@ pub fn read(pgn: &str, limit: u64, max_records: usize) -> Result<Archive, Error>
 
 /// Buffer one PGN segment at a time. The resulting archive retains binary
 /// records for recovery. Bound total input separately for untrusted streams.
-pub fn read_stream(
+pub fn read_stream(input: impl BufRead, limit: u64, max_records: usize) -> Result<Archive, Error> {
+    read_into(input, limit, max_records, Vec::new())
+}
+
+pub fn read_into<S: Records>(
     mut input: impl BufRead,
     limit: u64,
     max_records: usize,
-) -> Result<Archive, Error> {
+    mut records: S,
+) -> Result<Archive<S>, Error> {
+    if records.count() != 0 {
+        return Err(Error::Invalid("nonempty record store"));
+    }
     const MAX_TEXT: usize = 64 << 20;
     let mut text = String::new();
     let mut current = 0usize;
     let mut global = None;
     let mut sizes = Vec::new();
-    let mut records = Vec::new();
+
     loop {
         let start = text.len();
         // Keep the first three tag lines of the following game as lookahead.
@@ -83,10 +92,13 @@ pub fn read_stream(
                 .try_into()
                 .map_err(|_| Error::Invalid("bad global header"))?;
             sizes = record_lengths(&header, limit, max_records)?;
-            records = vec![None; sizes.len()];
+
             global = Some(header);
         } else {
-            records[current - 1] = decode(segment, current as u32, sizes[current - 1]).ok();
+            for _ in records.count()..current - 1 {
+                records.append(None)?;
+            }
+            records.append(decode(segment, current as u32, sizes[current - 1]).ok())?;
         }
         if eof {
             break;
@@ -96,6 +108,9 @@ pub fn read_stream(
         }
         current = next;
         text.drain(..start);
+    }
+    for _ in records.count()..sizes.len() {
+        records.append(None)?;
     }
     Ok(Archive {
         global: global.ok_or(Error::Invalid("missing header"))?,

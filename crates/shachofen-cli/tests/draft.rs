@@ -171,3 +171,47 @@ fn passphrase_file_preserves_newline_and_empty_payload() {
         .code(5)
         .stdout("");
 }
+
+#[test]
+fn compressed_pipe_above_old_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let key = dir.path().join("key");
+    fs::write(&key, [42; 32]).unwrap();
+    let data = vec![17; 9 * 1024 * 1024 + 1];
+    let pgn = cli("encode")
+        .args(["--compress", "--ecc", "0", "--key-file"])
+        .arg(&key)
+        .args(["-", "-"])
+        .write_stdin(data.clone())
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    assert!(pgn.len() < 65536);
+    let meta = cli("inspect")
+        .arg("-")
+        .write_stdin(pgn.clone())
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    assert!(
+        String::from_utf8(meta)
+            .unwrap()
+            .contains("compression=zstd")
+    );
+    cli("decode")
+        .arg("--key-file")
+        .arg(&key)
+        .args(["-", "-"])
+        .write_stdin(pgn)
+        .assert()
+        .success()
+        .stdout(data);
+    cli("decode")
+        .args(["--compress", "-", "-"])
+        .assert()
+        .code(2);
+}
