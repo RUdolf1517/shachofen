@@ -83,7 +83,17 @@ fn non_utf8_paths_and_missing_source() {
     let out = dir.path().join("out");
     cli().arg("encode").arg(&input).arg(&out).assert().code(1);
     assert!(!out.exists());
-    fs::write(&input, [0xff]).unwrap();
+    // APFS can reject non-UTF-8 names before the CLI runs.
+    let input = match fs::write(&input, [0xff]) {
+        Ok(()) => input,
+        #[cfg(target_os = "macos")]
+        Err(e) if matches!(e.raw_os_error(), Some(22 | 92)) => {
+            let path = dir.path().join("input-♟");
+            fs::write(&path, [0xff]).unwrap();
+            path
+        }
+        Err(e) => panic!("cannot create test input: {e}"),
+    };
     cli().arg("encode").arg(&input).arg(&out).assert().success();
     cli()
         .arg("decode")
