@@ -14,6 +14,20 @@ subset of this gate.
 
 ---
 
+### Evidence for the merged v0 implementation
+
+- [Main CI at 8f146e3](https://github.com/RUdolf1517/shachofen/actions/runs/49079694716)
+  passed all six platform/toolchain jobs and the Python oracle. The oracle
+  checks move lists and game boundaries, both cross-decode directions and
+  10,000 seeded legal lines. See [the reproduction guide](../tools/README.md).
+- [Candidate checks for PR #1](https://github.com/RUdolf1517/shachofen/actions/runs/49078252942)
+  tested the same source tree on Linux and macOS (x86-64 and ARM64) and
+  Windows x86-64. All five unpacked executables passed the 11 golden cases
+  and overwrite checks. These are development artifacts.
+- [Development measurements](architecture.md#development-measurements)
+  cover 1 MiB runs. Keep the 1 GiB memory gate, long fuzzing and release
+  approval open until the corresponding evidence is available.
+
 ## 1. Scope and non-goals
 
 ### In scope
@@ -53,18 +67,18 @@ All criteria from [format-v0.md §7](format-v0.md#7-compatibility-criteria):
 
 Additional must-pass cases:
 
-- [ ] Empty input → one zero-move game; decode → empty file (Q1).
-- [ ] One-byte inputs `00`, `ff`, `a5` and `00ff` match the test vectors in
+- [x] Empty input → one zero-move game; decode → empty file (Q1).
+- [x] One-byte inputs `00`, `ff`, `a5` and `00ff` match the test vectors in
       [format-v0.md Appendix A](format-v0.md#appendix-a--test-vectors-v0-python-chess-200).
-- [ ] The last move of the last game is truncated correctly; the final byte is
+- [x] The last move of the last game is truncated correctly; the final byte is
       exact.
 - [ ] Games ending by checkmate, stalemate, insufficient material, fifty-move
       rule and threefold repetition split at exactly the same points as Python.
 - [ ] Castling, promotion (all four pieces), en passant and underpromotion
       produce the same sorted UCI order as python-chess.
-- [ ] PGN text is not compared byte-for-byte; only game count and move
+- [x] PGN text is not compared byte-for-byte; only game count and move
       sequences are compared.
-- [ ] The Python reference still decodes Rust output after a fresh clone with
+- [x] The Python reference still decodes Rust output after a fresh clone with
       `python-chess==2.0.0`.
 
 **Evidence required:** a CI job that runs the Python oracle against the Rust
@@ -74,23 +88,23 @@ binary in both directions and fails on any mismatch.
 
 ## 3. Functional requirements
 
-- [ ] Encoder reads the input incrementally; it does not load the whole file.
-- [ ] Decoder reads PGN game by game; it does not hold all games in memory.
+- [x] Encoder reads the input incrementally; it does not load the whole file.
+- [x] Decoder reads PGN game by game; it does not hold all games in memory.
 - [ ] Decoder writes complete bytes as they accumulate and never emits partial
       output on failure.
-- [ ] Output is written atomically: temp file in the destination directory,
+- [x] Output is written atomically: temp file in the destination directory,
       fsync, rename on success, cleanup on failure.
-- [ ] Existing output files are not overwritten without `--force`.
-- [ ] `-` works for stdin/stdout in both directions.
-- [ ] Progress and diagnostics go to stderr; stdout stays clean when output is
+- [x] Existing output files are not overwritten without `--force`.
+- [x] `-` works for stdin/stdout in both directions.
+- [x] Progress and diagnostics go to stderr; stdout stays clean when output is
       `-`.
 - [ ] `--stats` prints games, moves, input bytes and output bytes to stderr.
-- [ ] `--quiet` suppresses non-error output.
-- [ ] Deterministic: the same input and version produce the same game count and
+- [x] `--quiet` suppresses non-error output.
+- [x] Deterministic: the same input and version produce the same game count and
       move sequences.
-- [ ] Handles paths that are not valid UTF-8 on Unix.
-- [ ] Handles Windows atomic-rename and existing-file cases.
-- [ ] Rejects illegal PGN moves, truncated PGN and unreadable input with a
+- [x] Handles paths that are not valid UTF-8 on Unix.
+- [x] Handles Windows atomic-rename and existing-file cases.
+- [x] Rejects illegal PGN moves, truncated PGN and unreadable input with a
       typed error.
 - [ ] No integer overflow on lengths or counts; use checked arithmetic where a
       value comes from input.
@@ -135,12 +149,12 @@ missing key). v1 must not use them.
 
 ### Behaviour
 
-- [ ] `--help` documents the format, the security limitation and every exit
+- [x] `--help` documents the format, the security limitation and every exit
       code.
-- [ ] `--version` reports `shachofen <semver>` plus `format v0`.
+- [x] `--version` reports `shachofen <semver>` plus `format v0`.
 - [ ] Unknown flags and missing arguments exit with code 2.
-- [ ] A failure never leaves a partial output file behind.
-- [ ] Overwriting is refused with a clear message unless `--force` is given.
+- [x] A failure never leaves a partial output file behind.
+- [x] Overwriting is refused with a clear message unless `--force` is given.
 
 ---
 
@@ -162,8 +176,8 @@ for decode, not PGN bytes.
 Additional requirements:
 
 - [ ] No full-file buffering in the codec (verified by a memory test).
-- [ ] Benchmarks are reproducible with a documented command.
-- [ ] The release build uses LTO and `codegen-units = 1`.
+- [x] Benchmarks are reproducible with a documented command.
+- [x] The release build uses LTO and `codegen-units = 1`.
 - [ ] Throughput does not collapse on inputs with many games or long games.
 
 The Python baseline is ≈ 2.7 KiB/s encode and ≈ 12 KiB/s decode, so the minimum
@@ -173,13 +187,13 @@ is roughly a 55× encode and 170× decode improvement.
 
 ## 6. Quality, safety and security gate
 
-- [ ] No `unsafe` in our crates.
+- [x] No `unsafe` in our crates.
 - [ ] No `unwrap`, `expect` or `panic!` reachable from input data. Invariant
       unwraps are commented and covered by tests.
 - [ ] All user-facing failures are typed errors with a `Display` message.
-- [ ] `cargo clippy --all-targets -- -D warnings` is clean.
-- [ ] `cargo fmt --check` is clean.
-- [ ] MSRV is pinned in `rust-toolchain.toml` and tested in CI.
+- [x] `cargo clippy --all-targets -- -D warnings` is clean.
+- [x] `cargo fmt --check` is clean.
+- [x] MSRV is pinned in `rust-toolchain.toml` and tested in CI.
 - [ ] `cargo deny check` and `cargo audit` are clean, or every advisory is
       documented.
 - [ ] Dependencies are minimal and licences are compatible with MIT.
@@ -187,41 +201,41 @@ is roughly a 55× encode and 170× decode improvement.
 - [ ] Resource limits: header lengths, game counts and move counts are
       sanity-checked before allocation.
 - [ ] 24 hours of fuzzing the decoder and PGN parser without a crash.
-- [ ] The documentation states that v1 has no confidentiality or integrity.
+- [x] The documentation states that v1 has no confidentiality or integrity.
 - [ ] `SECURITY.md` lists v1 as supported and its scope.
 
 ---
 
 ## 7. Testing gate
 
-- [ ] Unit tests for bit order, chunk width, sorting and the final-chunk rule.
-- [ ] Golden fixtures with a SHA-256 manifest and recorded python-chess version.
+- [x] Unit tests for bit order, chunk width, sorting and the final-chunk rule.
+- [x] Golden fixtures with a SHA-256 manifest and recorded python-chess version.
 - [ ] Differential tests C1–C6 in CI.
-- [ ] Property tests for arbitrary byte strings and random positions.
+- [x] Property tests for arbitrary byte strings and random positions.
 - [ ] CLI integration tests: stdin/stdout, `--force`, `--quiet`, `--stats`,
       exit codes, atomic writes, Windows rename.
 - [ ] Corrupted/refusal cases: truncated PGN, illegal move, bad UTF-8 path,
       read-only output, missing input.
-- [ ] CI green on Linux, macOS and Windows, on stable and MSRV.
+- [x] CI green on Linux, macOS and Windows, on stable and MSRV.
 - [ ] Tests do not use the network or the clock and clean up temp directories.
-- [ ] The Python oracle job is reproducible from a fresh clone.
+- [x] The Python oracle job is reproducible from a fresh clone.
 
 ---
 
 ## 8. Documentation gate
 
-- [ ] `README.md` explains what v1 is, how to install and run it, and links to
+- [x] `README.md` explains what v1 is, how to install and run it, and links to
       the format and security limitations.
 - [ ] `docs/README.md` indexes every document.
-- [ ] `docs/format-v0.md` is normative and includes the test-vector appendix.
+- [x] `docs/format-v0.md` is normative and includes the test-vector appendix.
 - [ ] `docs/architecture.md` reflects the shipped architecture and baseline.
-- [ ] `docs/roadmap.md` status is updated; completed milestones are marked.
+- [x] `docs/roadmap.md` status is updated; completed milestones are marked.
 - [ ] `docs/v1-criteria.md` (this file) is signed off.
 - [ ] `SECURITY.md`, `CONTRIBUTING.md` and `CHANGELOG.md` are current.
 - [ ] `shachofen --help` covers every command, option and exit code.
 - [ ] Every documented example has been executed against the release binary.
 - [ ] All relative links in Markdown resolve.
-- [ ] The Python reference is clearly marked as frozen and non-normative for
+- [x] The Python reference is clearly marked as frozen and non-normative for
       new features.
 
 ---

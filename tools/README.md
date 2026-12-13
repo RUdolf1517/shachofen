@@ -53,8 +53,14 @@ for t in decode pgn; do
 done
 ```
 
-The manual Extended v0 checks workflow also offers six independent four-hour
-jobs per target, a 1 GiB streaming test and a larger compatibility suite.
+Start **Extended v0 checks** manually from Actions, or push a commit whose
+subject starts with `[validate-v1]` to a branch under `validation/v1/`.
+Ordinary PR updates do not start these long jobs. The workflow runs six
+independent four-hour jobs per target (24 aggregate hours each), a 1 GiB
+streaming comparison with separate peak RSS limits, dependency checks and
+the larger compatibility suite. Check the commit SHA in the run summary
+before recording results. An interrupted shard needs a full rerun.
+The separate 24-hour commands above exercise uninterrupted sessions.
 
 ## Dependency checks
 

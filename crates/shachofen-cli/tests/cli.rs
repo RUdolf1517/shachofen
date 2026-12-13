@@ -113,3 +113,68 @@ fn inspect() {
         .success()
         .stdout("games=1 moves=2 bits=8 payload_bytes=1\n");
 }
+
+#[test]
+fn rejects_bad_options_and_reports_exact_stats() {
+    cli()
+        .args(["encode", "--unknown", "-", "-"])
+        .assert()
+        .code(2);
+    let pgn = "1. a3 a5 *";
+    cli()
+        .args(["decode", "--format", "v0", "--stats", "-", "-"])
+        .write_stdin(pgn)
+        .assert()
+        .success()
+        .stdout(vec![0])
+        .stderr(format!(
+            "games=1 moves=2 bytes_in={} bytes_out=1\n",
+            pgn.len()
+        ));
+}
+
+#[test]
+fn failed_rename_preserves_destination_and_removes_temp_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let destination = dir.path().join("existing");
+    fs::create_dir(&destination).unwrap();
+    let keep = destination.join("keep");
+    fs::write(&keep, b"old").unwrap();
+    cli()
+        .args(["decode", "--force", "-"])
+        .arg(&destination)
+        .write_stdin("1. a3 a5 *")
+        .assert()
+        .code(1);
+    assert_eq!(fs::read(keep).unwrap(), b"old");
+    assert_eq!(dir.path().read_dir().unwrap().count(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn replacing_a_link_never_writes_through_to_its_target() {
+    let dir = tempfile::tempdir().unwrap();
+    let original = dir.path().join("read-only");
+    let link = dir.path().join("output");
+    fs::write(&original, b"old").unwrap();
+    let mut permissions = fs::metadata(&original).unwrap().permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(&original, permissions).unwrap();
+    std::os::unix::fs::symlink(&original, &link).unwrap();
+    cli()
+        .args(["decode", "-"])
+        .arg(&link)
+        .write_stdin("1. a3 a5 *")
+        .assert()
+        .code(1);
+    assert!(link.is_symlink());
+    cli()
+        .args(["decode", "--force", "-"])
+        .arg(&link)
+        .write_stdin("1. a3 a5 *")
+        .assert()
+        .success();
+    assert!(!link.is_symlink());
+    assert_eq!(fs::read(link).unwrap(), [0]);
+    assert_eq!(fs::read(original).unwrap(), b"old");
+}
