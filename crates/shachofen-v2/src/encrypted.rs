@@ -11,6 +11,7 @@ use chacha20poly1305::aead::consts::{U0, U12, U16};
 type Cipher = dyn AeadInPlace<NonceSize = U12, TagSize = U16, CiphertextOverhead = U0>;
 
 pub mod ecc;
+pub mod messages;
 
 const VERSION: u8 = 0x87;
 const TAG: usize = 16;

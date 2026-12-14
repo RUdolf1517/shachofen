@@ -1,5 +1,5 @@
-//! Internal plaintext container experiment. No confidentiality or authentication.
-//! See docs/format-v2.md. Never use as a fallback for an encrypted stream.
+//! Experimental formats for synthetic data. Root encode/decode are plaintext.
+//! For encrypted binary messages see [`encrypted::messages`].
 #![forbid(unsafe_code)]
 use std::io::{self, Error, ErrorKind, Read, Write};
 
