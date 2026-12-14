@@ -1,6 +1,6 @@
 {
   "name": "shachofen-draft",
-  "version": "0.0.0-draft",
+  "version": "2.0.0-alfa",
   "private": true,
   "description": "Synthetic data only. Requires the matching Rust bridge.",
   "type": "module",

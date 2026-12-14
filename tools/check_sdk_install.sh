@@ -31,7 +31,7 @@ export npm_config_cache="$work/cache"
 export npm_config_update_notifier=false
 npm pack ./adapters --ignore-scripts --offline --loglevel=error
 echo '{"private":true}' >package.json
-npm install --ignore-scripts --offline --no-audit --no-fund ./shachofen-draft-0.0.0-draft.tgz
+npm install --ignore-scripts --offline --no-audit --no-fund ./shachofen-draft-2.0.0-alfa.tgz
 node --input-type=module - "$exe" <<'JS'
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';

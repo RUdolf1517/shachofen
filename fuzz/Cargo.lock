@@ -464,7 +464,7 @@ dependencies = [
 
 [[package]]
 name = "shachofen-carrier"
-version = "0.0.0"
+version = "2.0.0-alfa"
 dependencies = [
  "cozy-chess",
  "shachofen-core",
@@ -473,7 +473,7 @@ dependencies = [
 
 [[package]]
 name = "shachofen-core"
-version = "1.0.0-dev.0"
+version = "2.0.0-alfa"
 dependencies = [
  "arrayvec",
  "cozy-chess",
@@ -493,7 +493,7 @@ dependencies = [
 
 [[package]]
 name = "shachofen-v2"
-version = "0.0.0"
+version = "2.0.0-alfa"
 dependencies = [
  "aes",
  "aes-gcm",

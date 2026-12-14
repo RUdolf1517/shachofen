@@ -9,6 +9,14 @@ version; see [docs/roadmap.md §14](docs/roadmap.md#14-versioning-and-release-po
 
 ## [Unreleased]
 
+## [2.0.0-alfa] - 2026-12-14
+
+Experimental, unsigned preview for synthetic data. Default PGN v0 is public.
+See [remaining work](docs/remaining-2.0.0-alfa.md) for limitations.
+
+- Added Rust byte helpers, bounded Python and Node clients and desktop workers.
+- Added offline installation checks and local binary and PGN 1 GiB tests.
+
 ### Added
 
 - Draft review register, release criteria, English and Russian usage guides,

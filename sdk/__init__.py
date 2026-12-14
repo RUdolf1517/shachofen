@@ -1,5 +1,5 @@
 """Experimental SDK. Install the matching Rust bridge separately."""
 from .desktop import Desktop, system_store
-from .shachofen import Shachofen
+from .shachofen import BusyError, Shachofen
 
-__all__ = ["Desktop", "Shachofen", "system_store"]
+__all__ = ["BusyError", "Desktop", "Shachofen", "system_store"]

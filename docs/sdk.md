@@ -69,7 +69,15 @@ const wire = await api.seal(key, Buffer.from('example'));
 const data = await api.open(key, wire);
 ```
 
-Each call starts a process with a 30-second timeout. Its stdin contains
+Reuse one client per backend worker. Each client defaults to four concurrent
+Rust processes across seal and open combined. Configure it with
+`Shachofen(binary, max_concurrent=2)` or `shachofen(binary, { maxConcurrent: 2 })`.
+Excess calls immediately raise or reject with `BusyError` without queuing.
+Import that class from the same module as the client. A backend can return
+HTTP 503 and avoid logging the input. Creating a client for every request
+defeats this limit. Multiple workers have separate budgets.
+
+Each accepted call starts a process with a 30-second timeout. Its stdin contains
 one operation byte (0 seal, 1 open), a big-endian u32 input length,
 the key and the input followed by EOF. Consume stdout only on success.
 Runtime and pipe copies may persist in memory. Avoid logging buffers.
@@ -178,8 +186,8 @@ in your project's virtual environment and the npm archive from your project
 directory, adjusting the absolute paths for your checkout.
 
 ```bash
-python -m pip install --no-index /path/to/target/local-sdk/shachofen_draft-0.0.0.dev0-py3-none-any.whl
-npm install --offline --ignore-scripts --no-audit /path/to/target/local-sdk/shachofen-draft-0.0.0-draft.tgz
+python -m pip install --no-index /path/to/target/local-sdk/shachofen_draft-2.0.0a0-py3-none-any.whl
+npm install --offline --ignore-scripts --no-audit /path/to/target/local-sdk/shachofen-draft-2.0.0-alfa.tgz
 ```
 
 Use `from shachofen_draft import Shachofen, Desktop, system_store` in Python.

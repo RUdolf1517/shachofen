@@ -12,7 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 clap = { version = "4.5", features = ["derive"] }
-shachofen-core = { path = "../shachofen-core", version = "1.0.0-dev.0" }
+shachofen-core = { path = "../shachofen-core", version = "2.0.0-alfa" }
 tempfile = "3"
 zstd = { version = "0.13", default-features = false, optional = true }
 [dev-dependencies]
@@ -23,12 +23,12 @@ v2-draft = ["dep:shachofen-carrier", "dep:shachofen-v2", "dep:zeroize", "dep:rpa
 
 [dependencies.shachofen-carrier]
 path = "../shachofen-carrier"
-version = "0.0.0"
+version = "2.0.0-alfa"
 optional = true
 
 [dependencies.shachofen-v2]
 path = "../shachofen-v2"
-version = "0.0.0"
+version = "2.0.0-alfa"
 optional = true
 
 [dependencies.zeroize]

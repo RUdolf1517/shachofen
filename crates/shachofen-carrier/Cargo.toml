@@ -1,12 +1,12 @@
 [package]
 name = "shachofen-carrier"
-version = "0.0.0"
+version = "2.0.0-alfa"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish = false
 
 [dependencies]
-shachofen-core = { path = "../shachofen-core", version = "1.0.0-dev.0" }
+shachofen-core = { path = "../shachofen-core", version = "2.0.0-alfa" }
 cozy-chess = "0.3.4"
-shachofen-v2 = { path = "../shachofen-v2", version = "0.0.0" }
+shachofen-v2 = { path = "../shachofen-v2", version = "2.0.0-alfa" }
