@@ -80,5 +80,62 @@ Runtime and pipe copies may persist in memory. Avoid logging buffers.
 - Desktop applications should keep keys and process creation inside a trusted
   worker or Electron main process. Expose only authorized application actions.
   Browser JavaScript cannot run this adapter.
-- Persistent key storage, rotation, native packaging and atomic file output
+- Production key management, rotation and signed installers
   are outside this prototype. See [key handling](key-management.md).
+
+## Desktop workers
+
+The [Python worker](../sdk/desktop.py) accepts a keyring backend. Install
+the optional Python package `keyring` and provision the native service
+(Secret Service, macOS Keychain or Windows Credential Manager). A missing
+service is a hard failure. Run on a worker thread with a threading.Event.
+
+```python
+from threading import Event
+from desktop import Desktop, system_store
+
+stop = Event()
+worker = Desktop(api, system_store(), "org.example.demo")
+identifier = worker.encrypt(b"example", "demo.enc", stop)
+worker.decrypt(identifier, open("demo.enc", "rb").read(), "demo.out", stop)
+```
+
+Record the returned identifier in private application metadata. Use a
+separate service namespace per application. In Rust run the byte API in a
+blocking worker and obtain keys through your host's credential provider.
+In Electron, after app readiness, use [desktop.mjs](../sdk/desktop.mjs)
+in the main process with Electron safeStorage.
+
+```js
+import { desktop } from './desktop.mjs';
+import { safeStorage } from 'electron';
+import { readFile } from 'node:fs/promises';
+
+const worker = desktop(api, safeStorage);
+const { signal } = new AbortController();
+await worker.encrypt(Buffer.from('example'), 'demo.enc', 'demo.key', signal);
+await worker.decrypt(await readFile('demo.enc'), await readFile('demo.key'), 'demo.out', signal);
+```
+
+Use a private working directory with restrictive inherited ACLs. Bound file
+reads for untrusted inputs before invoking these examples. Each encryption
+uses a new key. Keep wrapped keys separate from ciphertext. The two
+storage adapters have different key management and exchange no credentials.
+Cancellation is cooperative before publication. A hard link publishes a
+fully written temporary file without replacement. Filesystems without hard
+links fail. A crash or cleanup error can leave staging files or an already
+published result. A failed operation may leave an unused key. Retain the
+source and reconcile entries before deleting anything. Tests use substitutes
+for native stores. Platform ACLs and real service behavior require validation.
+
+## Draft distribution
+
+Use a clean checkout and build locally with Python 3.11+ and Node 24.
+Run `bash tools/check_sdk.sh` (set PYTHON to select the interpreter).
+This compares two packages of one binary, checks the Rust component
+inventory and runs the adapters in a fresh directory. Archive names
+include the full source revision and native target. Keep the adapters and
+binary together. No compatibility across revisions is guaranteed.
+Checksums do not authenticate the publisher. These packages are unsigned
+development artifacts. The optional keyring and Electron host are external
+dependencies outside the Rust inventory.

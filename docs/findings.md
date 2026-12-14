@@ -23,3 +23,19 @@ evidence location, reviewer, decision and date. Keep sensitive details in
 the private reporting channel. Reopen entries when dependencies, key
 derivation or the relevant platform assumptions change. A local passing
 test establishes only its tested behavior.
+
+## SDK review scope
+
+For the desktop prototype use one independent random key per archive and
+one writer per key. A failed write consumes its key. Never reuse that key
+to retry encryption. The raw byte API has no global state. Backend callers
+must enforce writer ownership, rate limits and authorization externally.
+No production verification budget has been approved. See the
+[adapter boundaries and test limits](sdk.md#desktop-workers).
+
+Include bridge framing, subprocess boundaries, output publication, key
+references and native credential providers in the independent review.
+Explicitly retest on each target with an unavailable or locked service,
+denied directory access, cancellation, a pre-existing destination and
+process termination between key creation and publication. Record exact
+service/backend versions and ACLs without exporting credentials.
