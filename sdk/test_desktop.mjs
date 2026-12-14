@@ -26,6 +26,15 @@ try {
   await recover();
   await assert.rejects(recover(), { code: 'EEXIST' });
   assert.equal(await readFile(path('b'), 'utf8'), 'demo');
+  await assert.rejects(worker.encrypt(Buffer.from('test'), path('c'), path('c'), signal), /distinct/);
+  const broken = desktop(shachofen(resolve(process.argv[2])), {
+    ...store, encryptString: () => Buffer.from('dummy'), decryptString: () => '',
+  });
+  await assert.rejects(broken.encrypt(Buffer.from('test'), path('c'), path('d'), signal), /storage failed/);
+  if (process.platform === 'linux') {
+    store.getSelectedStorageBackend = () => 'basic_text';
+    await assert.rejects(recover(), /unavailable/);
+  }
   store.isEncryptionAvailable = () => false;
   await assert.rejects(recover(), /unavailable/);
   controller.abort();

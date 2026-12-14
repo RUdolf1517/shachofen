@@ -125,8 +125,26 @@ Cancellation is cooperative before publication. A hard link publishes a
 fully written temporary file without replacement. Filesystems without hard
 links fail. A crash or cleanup error can leave staging files or an already
 published result. A failed operation may leave an unused key. Retain the
-source and reconcile entries before deleting anything. Tests use substitutes
-for native stores. Platform ACLs and real service behavior require validation.
+source and reconcile entries before deleting anything. The default tests use substitutes for native stores.
+The Python worker rolls back newly stored credentials on cancellation
+before linking and on a destination collision. Other errors may leave
+credentials. The Electron worker verifies key wrapping before publishing
+the wrapped key. A failed second publication can leave that key file.
+
+### Native storage checks
+
+On Linux install GNOME Keyring, D-Bus, gdbus and Python keyring. Run
+`bash tools/check_secret_service.sh` after building the release bridge.
+It uses a disposable home and private bus. With Python 3.10, Ubuntu 22.04
+and GNOME Keyring 40 the test recovered 65,537 random bytes with a fresh
+provider object, checked private file modes, removed the test credential
+and verified absence. A separate unavailable-bus test produced no file.
+
+For Windows and macOS use a disposable OS account with Python keyring.
+Run `python sdk/test_native_store.py PATH_TO_BRIDGE` with the native binary.
+This opt-in test creates and removes a random entry. Record the OS,
+credential service and ACL results separately. Real Electron storage,
+Windows and macOS validation remain open.
 
 ## Draft distribution
 
@@ -139,3 +157,35 @@ binary together. No compatibility across revisions is guaranteed.
 Checksums do not authenticate the publisher. These packages are unsigned
 development artifacts. The optional keyring and Electron host are external
 dependencies outside the Rust inventory.
+
+### Install local adapters
+
+The optional [installation check](../tools/check_sdk_install.sh) builds a
+Python wheel and npm tarball from the extracted SDK. Use Python 3.10+ with
+pip, setuptools and wheel already installed, and Node 24 with npm. From
+the root of a fresh checkout with a single SDK check directory run
+
+```bash
+bash tools/check_sdk_install.sh target/sdk-check.*/clean target/local-sdk
+cd target/local-sdk
+sha256sum --check SHA256SUMS
+```
+
+With multiple builds replace the wildcard with the selected directory.
+The destination must be new. The script tests both adapters offline
+before copying them alongside the matching executable. Install the wheel
+in your project's virtual environment and the npm archive from your project
+directory, adjusting the absolute paths for your checkout.
+
+```bash
+python -m pip install --no-index /path/to/target/local-sdk/shachofen_draft-0.0.0.dev0-py3-none-any.whl
+npm install --offline --ignore-scripts --no-audit /path/to/target/local-sdk/shachofen-draft-0.0.0-draft.tgz
+```
+
+Use `from shachofen_draft import Shachofen, Desktop, system_store` in Python.
+Node exports `shachofen` from `shachofen-draft` and `desktop` from
+`shachofen-draft/desktop`. Pass the absolute path to the matching
+`shachofen-bridge` executable as in the examples above. For desktop
+applications provide keyring or Electron separately. These offline
+packages reuse development version numbers. Use a fresh environment
+per revision and keep the exact local artifacts for repeat testing.

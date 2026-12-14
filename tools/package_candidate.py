@@ -42,7 +42,8 @@ def package(binary, target, out, sdk=False):
         files = [binary, Path("LICENSE"), Path("docs/sdk.md")]
         files.extend(Path("sdk", name) for name in (
             "desktop.py", "desktop.mjs", "shachofen.py", "shachofen.mjs",
-            "test_desktop.py", "test_desktop.mjs", "test_interop.py",
+            "package.json", "pyproject.toml", "setup.cfg", "__init__.py",
+            "test_desktop.py", "test_desktop.mjs", "test_interop.py", "test_native_store.py",
         ))
     out.mkdir(parents=True, exist_ok=True)
     sbom = out / f"{base}.cdx.json"

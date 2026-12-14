@@ -35,11 +35,18 @@ export function desktop(api, store) {
     async encrypt(data, destination, keyPath, signal) {
       signal.throwIfAborted();
       checkStore(store);
+      if (resolve(destination) === resolve(keyPath)) throw new Error('distinct paths required');
       const key = randomBytes(32);
       try {
         const wire = await api.seal(key, data);
         checkStore(store);
         const wrapped = store.encryptString(key.toString('base64'));
+        const verified = Buffer.from(store.decryptString(wrapped), 'base64');
+        try {
+          if (!verified.equals(key)) throw new Error('key storage failed');
+        } finally {
+          verified.fill(0);
+        }
         await publish(keyPath, wrapped, signal);
         await publish(destination, wire, signal);
       } finally {

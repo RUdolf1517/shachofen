@@ -21,7 +21,7 @@ def system_store():
     return Keyring()
 
 
-def publish(destination, data, cancelled):
+def publish(destination, data, cancelled, *, before_commit=None, rollback=None):
     """The hard link is the commit point. Unsupported filesystems fail closed."""
     path = Path(destination).absolute()
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as out:
@@ -33,7 +33,18 @@ def publish(destination, data, cancelled):
             out.close()
             if cancelled.is_set():
                 raise InterruptedError("cancelled")
-            os.link(temp, path)
+            if before_commit is not None:
+                before_commit()
+            if cancelled.is_set():
+                if rollback is not None:
+                    rollback()
+                raise InterruptedError("cancelled")
+            try:
+                os.link(temp, path)
+            except FileExistsError:
+                if rollback is not None:
+                    rollback()
+                raise
         finally:
             out.close()
             temp.unlink()
@@ -51,11 +62,17 @@ class Desktop:
         name = str(uuid4())
         key = secrets.token_bytes(32)
         wire = self.api.seal(key, data)
-        self.store.set_password(self.service, name, base64.b64encode(key).decode("ascii"))
-        # Retain the entry on ambiguous I/O failure. Never delete a potentially live key.
-        if self._key(name) != key:
-            raise RuntimeError("key storage failed")
-        publish(destination, wire, cancelled)
+
+        def remove():
+            self.store.delete_password(self.service, name)
+
+        def save():
+            self.store.set_password(self.service, name, base64.b64encode(key).decode("ascii"))
+            if self._key(name) != key:
+                raise RuntimeError("key storage failed")
+
+        # Keep the new credential on ambiguous I/O failures after a link attempt.
+        publish(destination, wire, cancelled, before_commit=save, rollback=remove)
         return name
 
     def _key(self, name):

@@ -18,11 +18,29 @@ class Memory:
     def set_password(self, service, name, value):
         self.items[service, name] = value
 
+    def delete_password(self, service, name):
+        del self.items[service, name]
+
     def get_password(self, service, name):
         return self.items.get((service, name))
 
 
 class Files(unittest.TestCase):
+    def test_cancel_during_store(self):
+        stop = Event()
+
+        class CancelStore(Memory):
+            def set_password(self, *args):
+                super().set_password(*args)
+                stop.set()
+
+        store = CancelStore()
+        with tempfile.TemporaryDirectory() as root:
+            with self.assertRaises(InterruptedError):
+                Desktop(api, store, "test").encrypt(b"test", Path(root, "a"), stop)
+            self.assertFalse(store.items)
+            self.assertFalse(list(Path(root).iterdir()))
+
     def test_files(self):
         stop = Event()
         worker = Desktop(api, Memory(), "test")
@@ -30,6 +48,10 @@ class Files(unittest.TestCase):
             a, b = Path(root, "a"), Path(root, "b")
             name = worker.encrypt(b"demo", a, stop)
             wire = a.read_bytes()
+            with self.assertRaises(FileExistsError):
+                worker.encrypt(b"new", a, stop)
+            self.assertEqual(list(worker.store.items), [("test", name)])
+            self.assertEqual(a.read_bytes(), wire)
             with self.assertRaises(RuntimeError):
                 worker.decrypt(name, wire[:-1], b, stop)
             self.assertFalse(b.exists())
