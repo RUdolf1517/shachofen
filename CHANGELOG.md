@@ -19,7 +19,7 @@ See [remaining work](docs/remaining-2.0.0-alfa.md) for limitations.
 
 ### Added
 
-- Draft review register, release criteria, English and Russian usage guides,
+- Draft review register, release criteria, user guide and quick start,
   migration instructions and a profile measurement tool.
 - Archive vectors for 0x88–0x8A, a documentation checker and a local
   packaging tool with a Cargo component inventory and repeat packaging check.

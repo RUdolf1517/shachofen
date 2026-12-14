@@ -1,7 +1,7 @@
 # ♟️ Shachofen — Chess encoding
 
 
-**2.0.0-alfa** · [Remaining work and local 1 GiB checks (RU)](docs/remaining-2.0.0-alfa.md) · [SDK](docs/sdk.md)
+**[2.0.0-alfa](https://github.com/RUdolf1517/shachofen/releases/tag/v2.0.0-alfa)** · [Remaining work and local 1 GiB checks](docs/remaining-2.0.0-alfa.md) · [SDK](docs/sdk.md)
 
 Encode arbitrary files as sets of chess games in PGN format, and decode them
 back losslessly.
@@ -106,7 +106,7 @@ See [`legacy/README.md`](legacy/README.md) for the original notes.
 
 ## Documentation
 
-[User guide](docs/user-guide.md) · [Руководство на русском](docs/ru.md) · [Migration](docs/user-guide.md#compatibility-and-migration) · [v2 release criteria](docs/v2-criteria.md)
+[User guide](docs/user-guide.md) · [Quick start](docs/quick-start.md) · [Migration](docs/user-guide.md#compatibility-and-migration) · [v2 release criteria](docs/v2-criteria.md)
 
 | Document | Contents |
 |----------|----------|
