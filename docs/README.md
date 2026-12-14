@@ -2,10 +2,12 @@
 
 The default development CLI handles **v0**. Anyone can recover its contents.
 The optional **v2-draft** CLI is for synthetic data only. Stable format 2
-is reserved. No release or independent cryptographic approval is claimed.
+is reserved. No stable release or independent cryptographic approval is claimed.
 
 | Task | Start here |
 |---|---|
+| Что осталось до стабильной версии | [2.0.0-alfa](remaining-2.0.0-alfa.md) |
+| Try encrypted bytes from Rust, Python or Node.js (synthetic only) | [SDK examples](sdk.md) |
 | Install, convert files, diagnose errors or migrate | [User guide](user-guide.md) · [На русском](ru.md) |
 | Implement a compatible reader | [v0](format-v0.md) · [Draft container](format-v2.md) · [Draft chess carrier](carrier-v2.md) |
 | Understand implementation and plans | [Architecture](architecture.md) · [Roadmap](roadmap.md) · [Changelog](../CHANGELOG.md) |

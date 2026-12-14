@@ -72,3 +72,20 @@ Fields are profile, input kind, input bytes, PGN bytes and elapsed nanoseconds.
 The timer covers both processes, the pipe and byte comparison. Record the
 revision, binary hash and host alongside the results. Keep pipeline times
 separate from file-based encode and decode timings.
+
+## Compressed zero-filled inputs on Linux
+
+[Raw samples](compressed-zeros.csv) were collected on Linux x86-64 at
+509f50d, Rust 1.88.0 release with v2-draft, Python 3.12. The CLI SHA-256
+was `4b25a72d1f97820444c5663c1fb0bf0dc8b20fafc1bb8184fd76c3b3029f026e`.
+Run the following command three times with the release binary.
+
+```bash
+python3.12 tools/measure_profiles.py target/release/shachofen --profiles 0x89 0x8A --kind zeros --bytes 10485760 104857600 1073741824
+```
+
+These file-based CLI samples verify recovery by SHA-256. They ran under
+concurrent build and test load. Temporary storage for decoding can exceed
+the plaintext size even when PGN is small. RSS includes launcher effects.
+Random payloads, other profiles and isolated resource gates remain open.
+The 8 MiB SDK message limit is unchanged.

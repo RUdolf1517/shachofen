@@ -34,8 +34,14 @@ subset of this gate.
   passed cargo-audit and cargo-deny. The duplicate Windows package versions
   are documented in the [verification guide](../tools/README.md#dependency-checks).
 - [Development measurements](architecture.md#development-measurements)
-  cover 1 MiB runs. Keep the 1 GiB memory gate, long fuzzing and release
-  approval open until the corresponding evidence is available.
+  cover 1 MiB runs.
+- [Linux memory check at d92f267](https://github.com/RUdolf1517/shachofen/actions/runs/49137440773/job/151154436098)
+  verified the 1 GiB zero-filled v0 round trip byte for byte. Encoder and
+  decoder peak RSS were 4,308 and 4,504 KiB respectively, below 16 MiB.
+  [Compatibility](https://github.com/RUdolf1517/shachofen/actions/runs/49137440773/job/151154436047)
+  passed on the same revision. Six pgn and four decode shards passed.
+  Two decode shards failed. Long fuzzing and release approval remain open.
+  This evidence covers v0 only and must be repeated for a release candidate.
 
 ## 1. Scope and non-goals
 

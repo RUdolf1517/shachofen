@@ -101,3 +101,11 @@ It also records the median and maximum time to the first stdout byte over
 ten processes for each direction using the 895-byte PNG. These timings
 include process startup. The candidate workflow tests the executable
 extracted from the archive before uploading it. See [packaging and inventory](../docs/release-process.md) for reproduction.
+
+### Proposed extended CI
+
+[extended-ci.patch](extended-ci.patch) is pending workflow authorization.
+Check it with `git apply --check tools/extended-ci.patch`. It extends the
+three existing workflows with all-feature tests, encrypted vectors,
+[SDK checks](check_sdk.sh), candidate inventory checks and optional
+long-running draft validation. It has no effect until applied and merged.

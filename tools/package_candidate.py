@@ -9,10 +9,10 @@ import tarfile
 import tomllib
 
 
-def inventory(target):
+def inventory(target, root="shachofen-cli"):
     packages = tomllib.loads(Path("Cargo.lock").read_text())["package"]
     lines = subprocess.check_output([
-        "cargo", "tree", "--locked", "--target", target, "-p", "shachofen-cli",
+        "cargo", "tree", "--locked", "--target", target, "-p", root,
         "--edges", "normal,build", "--prefix", "none", "--format", "{p}",
     ], text=True).splitlines()
     components = []
@@ -20,7 +20,7 @@ def inventory(target):
         version = version.removeprefix("v")
         package, = [p for p in packages if p["name"] == name and p["version"] == version]
         item = {"type": "library", "name": name, "version": version}
-        if name == "shachofen-cli":
+        if name == root:
             item["type"] = "application"
         if "checksum" in package:
             item["hashes"] = [{"alg": "SHA-256", "content": package["checksum"]}]
@@ -29,15 +29,30 @@ def inventory(target):
             "components": components}
 
 
-def package(binary, target, out):
+def package(binary, target, out, sdk=False):
+    base = f"shachofen-{target}"
+    files = [binary, Path("README.md"), Path("LICENSE")]
+    root = "shachofen-cli"
+    if sdk:
+        if binary.name not in ("shachofen-bridge", "shachofen-bridge.exe"):
+            raise ValueError("expected the draft SDK bridge")
+        revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+        base = f"shachofen-sdk-draft-{revision}-{target}"
+        root = "shachofen-v2"
+        files = [binary, Path("LICENSE"), Path("docs/sdk.md")]
+        files.extend(Path("sdk", name) for name in (
+            "desktop.py", "desktop.mjs", "shachofen.py", "shachofen.mjs",
+            "package.json", "pyproject.toml", "setup.cfg", "__init__.py",
+            "test_desktop.py", "test_desktop.mjs", "test_interop.py", "test_native_store.py",
+        ))
     out.mkdir(parents=True, exist_ok=True)
-    sbom = out / f"shachofen-{target}.cdx.json"
-    sbom.write_bytes((json.dumps(inventory(target), indent=2) + "\n").encode())
-    archive = out / f"shachofen-{target}.tar.gz"
+    sbom = out / f"{base}.cdx.json"
+    sbom.write_bytes((json.dumps(inventory(target, root), indent=2) + "\n").encode())
+    archive = out / f"{base}.tar.gz"
     with archive.open("wb") as stream, gzip.GzipFile(
         filename="", mode="wb", fileobj=stream, mtime=0
     ) as compressed, tarfile.open(fileobj=compressed, mode="w") as tar:
-        for path in (binary, Path("README.md"), Path("LICENSE"), sbom):
+        for path in [*files, sbom]:
             entry = tarfile.TarInfo(path.name)
             entry.mode = 0o755 if path == binary else 0o644
             entry.size = path.stat().st_size
@@ -53,5 +68,6 @@ if __name__ == "__main__":
     parser.add_argument("binary", type=Path)
     parser.add_argument("target")
     parser.add_argument("--out", type=Path, default=Path("dist"))
+    parser.add_argument("--sdk", action="store_true")
     args = parser.parse_args()
-    package(args.binary, args.target, args.out)
+    package(args.binary, args.target, args.out, args.sdk)

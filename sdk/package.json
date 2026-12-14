@@ -1,0 +1,13 @@
+{
+  "name": "shachofen-draft",
+  "version": "2.0.0-alfa",
+  "private": true,
+  "description": "Synthetic data only. Requires the matching Rust bridge.",
+  "type": "module",
+  "exports": {
+    ".": "./shachofen.mjs",
+    "./desktop": "./desktop.mjs"
+  },
+  "files": ["shachofen.mjs", "desktop.mjs"],
+  "engines": { "node": ">=20" }
+}
