@@ -28,13 +28,27 @@ jobs:
       - run: |
           mkdir -p fuzz/corpus/${{ matrix.target }}
           cp tests/fixtures/*.pgn tests/fixtures/pgn/*.pgn fuzz/corpus/${{ matrix.target }}/
-          cargo +nightly fuzz run ${{ matrix.target }} -- -max_total_time=14400 -print_final_stats=1
+          # Keep diagnostic data and failing inputs out of public logs and artifacts.
+          cargo +nightly fuzz run ${{ matrix.target }} -- -max_total_time=14400 -print_final_stats=1 > "$RUNNER_TEMP/validation.log" 2>&1 || {
+            echo "::error::Validation failed. Private follow-up required."
+            exit 1
+          }
+          awk '/^Done [0-9]+ runs in [0-9]+ second/ && $2 > 0 && $5 >= 14400 {ok=1; print $2, $5}
+               END {exit !ok}' "$RUNNER_TEMP/validation.log" > duration.txt
+          {
+            git rev-parse HEAD
+            sha256sum Cargo.lock fuzz/Cargo.lock
+            rustc +nightly -Vv
+            cargo +nightly fuzz --version
+          } > environment.txt
           echo "Completed 4 hours for ${{ matrix.target }}, shard ${{ matrix.shard }}" >> "$GITHUB_STEP_SUMMARY"
-      - if: failure()
-        uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v6
         with:
-          name: crashes-${{ matrix.target }}-${{ matrix.shard }}
-          path: fuzz/artifacts
+          name: duration-${{ matrix.target }}-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: |
+            duration.txt
+            environment.txt
+          if-no-files-found: error
   compatibility:
     needs: requested
     runs-on: ubuntu-latest
@@ -78,4 +92,5 @@ jobs:
       - run: cargo +stable install --locked cargo-audit --version 0.23.0
       - run: cargo +stable install --locked cargo-deny --version 0.22.3
       - run: cargo audit
-      - run: cargo deny --locked check
+      - run: cargo audit -f fuzz/Cargo.lock
+      - run: cargo deny --all-features --locked check

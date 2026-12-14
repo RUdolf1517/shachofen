@@ -7,6 +7,7 @@ on:
       - 'Cargo.*'
       - 'rust-toolchain.toml'
       - 'tools/check_candidate.py'
+      - 'tools/package_candidate.py'
       - 'tests/fixtures/**'
       - '.github/workflows/candidates.yml'
 permissions:
@@ -45,14 +46,28 @@ jobs:
         run: |
           exe=shachofen
           if [[ "$RUNNER_OS" == Windows ]]; then exe=shachofen.exe; fi
-          cp "target/$TARGET/release/$exe" .
-          tar -czf "shachofen-$TARGET.tar.gz" "$exe" README.md LICENSE
+          python tools/package_candidate.py "target/$TARGET/release/$exe" "$TARGET"
+          python tools/package_candidate.py "target/$TARGET/release/$exe" "$TARGET" --out repeat
+          cmp "dist/shachofen-$TARGET.tar.gz" "repeat/shachofen-$TARGET.tar.gz"
           mkdir unpacked
-          tar -xzf "shachofen-$TARGET.tar.gz" -C unpacked
+          tar -xzf "dist/shachofen-$TARGET.tar.gz" -C unpacked
+          cmp "target/$TARGET/release/$exe" "unpacked/$exe"
+          cmp "dist/shachofen-$TARGET.cdx.json" "unpacked/shachofen-$TARGET.cdx.json"
+          python - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          for item in Path("dist").glob("*.sha256"):
+              digest, name = item.read_text().split()
+              if hashlib.sha256((item.parent / name).read_bytes()).hexdigest() != digest:
+                  raise SystemExit("Incorrect digest")
+          bom, = Path("unpacked").glob("*.cdx.json")
+          names = {p["name"] for p in json.loads(bom.read_bytes())["components"]}
+          if not {"shachofen-core", "shachofen-cli"} <= names or "shachofen-v2" in names:
+              raise SystemExit("Unexpected default build inventory")
+          PY
           python tools/check_candidate.py "unpacked/$exe"
-          python -c 'import hashlib,glob; p=glob.glob("shachofen-*.tar.gz")[0]; print(hashlib.sha256(open(p,"rb").read()).hexdigest(),p,sep="  ")' > "shachofen-$TARGET.tar.gz.sha256"
       - uses: actions/upload-artifact@v6
         with:
           name: shachofen-${{ matrix.target }}
-          path: shachofen-*.tar.gz*
+          path: dist/shachofen-*
           if-no-files-found: error

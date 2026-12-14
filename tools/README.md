@@ -66,7 +66,7 @@ procedure](../docs/fuzzing.md) and [profile measurements](../docs/benchmarks.md)
 
 ## Dependency checks
 
-The extended workflow runs `cargo audit` and `cargo deny --locked check`.
+The extended workflow audits both lockfiles and runs `cargo deny --all-features --locked check`.
 Also run `cargo audit -f fuzz/Cargo.lock` and `cargo deny --all-features --locked check` locally.
 Use `cargo deny --manifest-path fuzz/Cargo.toml --config fuzz/deny.toml --locked check`
 for the unpublished harness graph. The libfuzzer-sys exception is specific
@@ -102,10 +102,11 @@ ten processes for each direction using the 895-byte PNG. These timings
 include process startup. The candidate workflow tests the executable
 extracted from the archive before uploading it. See [packaging and inventory](../docs/release-process.md) for reproduction.
 
-### Proposed extended CI
+### Native SDK and profile checks
 
-[extended-ci.patch](extended-ci.patch) is pending workflow authorization.
-Check it with `git apply --check tools/extended-ci.patch`. It extends the
-three existing workflows with all-feature tests, encrypted vectors,
-[SDK checks](check_sdk.sh), candidate inventory checks and optional
-long-running draft validation. It has no effect until applied and merged.
+[CI](../.github/workflows/ci.yml) runs default and all-feature tests,
+checks encrypted vectors and tests SDK installs on native runners.
+Each SDK artifact contains the bridge archive, component inventory,
+local adapters and Argon2id timings. These are unsigned test builds.
+[Profile benchmarks](../.github/workflows/benchmarks.yml) run on manual
+dispatch only. See the [measurement guide](../docs/benchmarks.md).

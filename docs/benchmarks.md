@@ -60,6 +60,12 @@ memory measurements remain open. See [v0 baseline](architecture.md#development-m
 
 ## Candidate runs
 
+Dispatch [Profile benchmarks](../.github/workflows/benchmarks.yml) at the
+candidate revision. Choose `files` for 1 KiB through 100 MiB, `stream`
+for 1 GiB or `both` for the whole matrix. Each selection runs 15 jobs.
+Use results only from successful jobs. Partial artifacts are retained for
+diagnostics and do not count as complete samples.
+
 Run three samples per profile on Linux for both input kinds. For the
 1 GiB case use the [streaming pipeline](../tools/stream-profile.sh) to
 avoid storing the PGN. For example, after building the draft binary above:

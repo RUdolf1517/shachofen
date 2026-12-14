@@ -1,0 +1,50 @@
+name: Profile benchmarks
+on:
+  workflow_dispatch:
+    inputs:
+      size:
+        description: File samples through 100 MiB, 1 GiB streams, or both
+        required: true
+        type: choice
+        options: [files, stream, both]
+        default: files
+permissions:
+  contents: read
+jobs:
+  profiles:
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: ['v0', '0x87', '0x88', '0x89', '0x8A']
+        sample: [1, 2, 3]
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: cargo build --locked --release -p shachofen-cli --features v2-draft
+      - name: Verify random and zero-filled payloads up to 1 GiB
+        shell: bash
+        env:
+          SIZE: ${{ inputs.size }}
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          bin=target/release/shachofen
+          mkdir results
+          { git rev-parse HEAD; rustc -Vv; lscpu; free -h; df -h .; sha256sum "$bin" Cargo.lock; } >results/environment.txt
+          echo 'profile,input,bytes,pgn_bytes,roundtrip_ns' >results/stream.csv
+          for kind in random zeros; do
+            if [[ "$SIZE" != stream ]]; then
+              python tools/measure_profiles.py "$bin" --profiles "$PROFILE" --kind "$kind" --bytes 1024 1048576 10485760 104857600 | tee "results/$kind.csv"
+            fi
+            if [[ "$SIZE" != files ]]; then
+              bash tools/stream-profile.sh "$bin" "$PROFILE" "$kind" | tee -a results/stream.csv
+            fi
+          done
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: profiles-${{ matrix.profile }}-${{ matrix.sample }}-${{ github.run_attempt }}
+          path: results

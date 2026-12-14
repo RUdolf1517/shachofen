@@ -41,7 +41,7 @@ uncommitted source changes needs rebuilding before approval.
 
 Example for a Linux x86-64 GNU host with Python 3.12. Use a fresh directory.
 The Actions matrix selects its own matching target and executable suffix.
-The inventory and repeat packaging checks below run separately from Actions.
+The candidate workflow also checks the inventory and compares two packages built from one executable.
 
 ```bash
 set -eo pipefail
