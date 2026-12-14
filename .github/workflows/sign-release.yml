@@ -1,0 +1,86 @@
+name: Sign release checksums
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag (select the same tag as ref, or main for v2.0.0-alfa)
+        required: true
+        type: string
+
+permissions: {}
+concurrency:
+  group: sign-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  sign:
+    if: github.repository == 'RUdolf1517/shachofen'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Check release and downloads
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
+          if [[ "$TAG" == v2.0.0-alfa ]]; then
+            [[ "$GITHUB_REF" == refs/heads/main ]]
+            expected=29602a1421ca17ea7a723fdacafd4ce9b19d8c6e
+          else
+            [[ "$GITHUB_REF" == "refs/tags/$TAG" ]]
+            expected="$GITHUB_SHA"
+          fi
+          [[ $(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha) == "$expected" ]]
+          gh release view "$TAG" --json isDraft,assets > release.json
+          python3 - <<'PY'
+          import json, os, re, subprocess
+          from pathlib import Path
+          release = json.loads(Path("release.json").read_text())
+          names = [a["name"] for a in release["assets"]]
+          if release["isDraft"] or "SHA256SUMS" not in names or "SHA256SUMS.sigstore.json" in names:
+              raise SystemExit("Require a published unsigned release with SHA256SUMS")
+          if any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.+-]*", n) for n in names):
+              raise SystemExit("Unexpected asset name")
+          subprocess.run(["gh", "release", "download", os.environ["TAG"], "--dir", "assets"], check=True)
+          manifest = Path("assets/SHA256SUMS")
+          lines = manifest.read_text(encoding="ascii").splitlines()
+          files = []
+          for line in lines:
+              match = re.fullmatch(r"[a-f0-9]{64}  ([A-Za-z0-9][A-Za-z0-9_.+-]*)", line)
+              if not match:
+                  raise SystemExit("Invalid checksum entry")
+              files.append(match[1])
+          names.remove("SHA256SUMS")
+          if not files or sorted(files) != sorted(names):
+              raise SystemExit("Manifest must cover exactly the release files")
+          PY
+          cd assets
+          if [[ "$TAG" == v2.0.0-alfa ]]; then
+            echo '8c55de8eed55b55e5978712f9d193e50e61d8e45099154f081fa0ba40b372e43  SHA256SUMS' | sha256sum -c -
+          fi
+          sha256sum --strict --check SHA256SUMS
+      - name: Install pinned Cosign and sign using GitHub OIDC
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --retry 3 -fsSL https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64 -o cosign
+          echo '318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6  cosign' | sha256sum -c -
+          chmod +x cosign
+          ./cosign sign-blob --yes --bundle SHA256SUMS.sigstore.json assets/SHA256SUMS
+          ./cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+            --certificate-identity "https://github.com/$GITHUB_WORKFLOW_REF" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com assets/SHA256SUMS
+      - name: Publish verified bundle without overwriting existing files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" SHA256SUMS.sigstore.json

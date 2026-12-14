@@ -64,3 +64,39 @@ The CycloneDX component list covers Cargo normal and build dependencies
 selected for the default CLI and target. Registry hashes identify crate
 archives. It does not attest to the final executable or enumerate native
 libraries. The separate SHA-256 files cover the tarball and inventory.
+
+## Sigstore release checksums
+
+[Sign release checksums](../.github/workflows/sign-release.yml) uses GitHub
+Actions OIDC and Cosign 3.1.6. For a new release, upload all packages and
+a SHA256SUMS file before publishing the draft. Use simple ASCII filenames
+and one lowercase SHA-256, two spaces and the filename per line. Publish
+through the UI or an authorized maintainer token. GitHub does not start
+a second workflow for releases created with the default GITHUB_TOKEN.
+Leave assets writable until the verified bundle is attached. For a manual
+retry select the release tag as the workflow ref and supply the same tag
+as input. The workflow never overwrites a bundle.
+
+The existing v2.0.0-alfa predates this workflow. Its manual run uses main
+and checks a pinned commit and manifest digest. This signs the file list
+and checksums, leaving the original Git tag unsigned. It does not certify
+the build process, external audit or stable release gates.
+
+In an empty directory with gh, Cosign 3.1.6 and GNU sha256sum, download
+all assets and verify the bundle before checking the packages.
+
+```bash
+set -e
+repo=RUdolf1517/shachofen
+tag=v2.0.0-alfa
+ref="refs/tags/$tag"
+if [ "$tag" = v2.0.0-alfa ]; then ref=refs/heads/main; fi
+gh release download "$tag" --repo "$repo"
+cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity "https://github.com/$repo/.github/workflows/sign-release.yml@$ref" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
+sha256sum --strict --check SHA256SUMS
+```
+
+Only use files explicitly listed in the verified manifest. See the
+[Sigstore blob signing guide](https://docs.sigstore.dev/cosign/signing/signing_with_blobs/).
