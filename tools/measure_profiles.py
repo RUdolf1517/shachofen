@@ -22,6 +22,8 @@ PROFILES = {
 def run(args, scratch):
     start = time.monotonic()
     disk = 0
+    missed = 0
+    samples = 0
     with subprocess.Popen(args, env=dict(os.environ, TMPDIR=str(scratch))) as proc:
         while True:
             pid, status, usage = os.wait4(proc.pid, os.WNOHANG)
@@ -29,16 +31,25 @@ def run(args, scratch):
                 proc.returncode = os.waitstatus_to_exitcode(status)
                 if proc.returncode:
                     raise subprocess.CalledProcessError(proc.returncode, args)
+                if missed:
+                    print(f"Skipped {missed} unreadable /proc samples", file=sys.stderr)
+                    if not samples:
+                        raise PermissionError("No readable temporary storage samples")
                 return round(time.monotonic() - start, 3), usage.ru_maxrss, disk
             files = {}
-            for fd in Path(f"/proc/{proc.pid}/fd").glob("*"):
-                try:
+            try:
+                for fd in Path(f"/proc/{proc.pid}/fd").iterdir():
                     if os.readlink(fd).startswith(str(scratch) + "/"):
                         st = fd.stat()
                         files[st.st_ino] = st.st_blocks * 512
-                except FileNotFoundError:
-                    continue
-            disk = max(disk, sum(files.values()))
+            except (FileNotFoundError, ProcessLookupError):
+                pass  # The child exited or closed a descriptor.
+            except PermissionError:
+                # Linux may revoke access as the child exits. Keep reaping via wait4.
+                missed += 1
+            else:
+                samples += 1
+                disk = max(disk, sum(files.values()))
             time.sleep(0.01)
 
 
