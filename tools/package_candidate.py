@@ -29,7 +29,36 @@ def inventory(target, root="shachofen-cli"):
             "components": components}
 
 
+def check_architecture(binary, target):
+    """Check thin native binaries before labelling CLI and SDK archives."""
+    arch = target.split("-", 1)[0]
+    with binary.open("rb") as stream:
+        header = stream.read(64)
+        if len(header) != 64:
+            raise ValueError("Truncated executable")
+        if target.endswith("-apple-darwin"):
+            # Little-endian MH_MAGIC_64 followed by cputype.
+            machines = {0x01000007: "x86_64", 0x0100000C: "aarch64"}
+            actual = (machines.get(int.from_bytes(header[4:8], "little"))
+                      if header.startswith(b"\xcf\xfa\xed\xfe") else None)
+        elif "-linux-" in target:
+            machines = {62: "x86_64", 183: "aarch64"}
+            actual = (machines.get(int.from_bytes(header[18:20], "little"))
+                      if header.startswith(b"\x7fELF\x02\x01") else None)
+        elif "-windows-" in target:
+            stream.seek(int.from_bytes(header[60:64], "little"))
+            pe = stream.read(6)
+            machines = {0x8664: "x86_64", 0xAA64: "aarch64"}
+            actual = (machines.get(int.from_bytes(pe[4:], "little"))
+                      if header.startswith(b"MZ") and pe.startswith(b"PE\0\0") else None)
+        else:
+            raise ValueError(f"Unsupported candidate target: {target}")
+    if actual != arch:
+        raise ValueError(f"{binary} does not match {target} (detected {actual})")
+
+
 def package(binary, target, out, sdk=False):
+    check_architecture(binary, target)
     base = f"shachofen-{target}"
     files = [binary, Path("README.md"), Path("LICENSE")]
     root = "shachofen-cli"
