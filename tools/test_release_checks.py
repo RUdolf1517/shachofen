@@ -7,8 +7,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 from check_draft_compatibility import check
+from verify_release import verify
+from check_streaming import check as check_stream
 from measure_profiles import run, scratch_sample
-from package_candidate import check_architecture
+from package_candidate import check_architecture, check_linkage, digest, verify_binary
 
 
 class ReleaseChecks(unittest.TestCase):
@@ -24,6 +26,65 @@ class ReleaseChecks(unittest.TestCase):
             with patch("subprocess.check_output", side_effect=fake):
                 with self.assertRaisesRegex(ValueError, "unexpected profile.*'--ecc', '1'"):
                     check("writer", "reader", Path(work) / "key")
+
+    @unittest.skipUnless(sys.platform == "linux", "requires Linux ELF tools")
+    def test_dynamic_binary_is_not_static_musl(self):
+        with self.assertRaisesRegex(ValueError, "statically linked"):
+            check_linkage(Path(sys.executable), "x86_64-unknown-linux-musl")
+
+    @unittest.skipUnless(sys.platform == "linux", "native Linux executable")
+    def test_stale_and_draft_candidates(self):
+        import platform
+        binary = Path(sys.executable)
+        record = {"target": platform.machine() + "-unknown-linux-gnu",
+                  "package": "shachofen-cli", "binary": binary.name,
+                  "sha256": digest(binary), "cli_version": "shachofen 2.0.0-alfa format v0 abcdef0"}
+        for output in ("shachofen 2.0.0-alfa format v0 0123456",
+                       "shachofen 2.0.0-alfa format v0 + experimental v2 abcdef0"):
+            with patch("package_candidate.subprocess.check_output", return_value=output):
+                with self.assertRaisesRegex(ValueError, "CLI version"):
+                    verify_binary(binary, record)
+        record["sha256"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "digest"):
+            verify_binary(binary, record)
+
+    @patch("verify_release.subprocess.run")
+    def test_signed_download_policy(self, cosign):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            asset = root / "example.tar.gz"
+            asset.write_bytes(b"fixture")
+            manifest = root / "SHA256SUMS"
+            line = f"{digest(asset)}  {asset.name}\n"
+            manifest.write_text(line)
+            (root / "SHA256SUMS.sigstore.json").touch()
+            verify(root, "v1.0.0")
+            self.assertIn("https://github.com/RUdolf1517/shachofen/.github/workflows/"
+                          "sign-release.yml@refs/tags/v1.0.0", cosign.call_args.args[0])
+            self.assertTrue(cosign.call_args.kwargs["check"])
+            for invalid in ("", line + line, line.replace("example", "../example")):
+                manifest.write_text(invalid)
+                with self.assertRaises(ValueError):
+                    verify(root, "v1.0.0")
+            manifest.write_text(line)
+            asset.write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "digest mismatch"):
+                verify(root, "v1.0.0")
+            cosign.side_effect = subprocess.CalledProcessError(1, "cosign")
+            with self.assertRaises(subprocess.CalledProcessError):
+                verify(root, "v1.0.0")
+
+    @unittest.skipUnless(sys.platform == "linux", "requires Linux wait4")
+    def test_stream_requires_both_successful_stages(self):
+        with tempfile.TemporaryDirectory() as work:
+            source = Path(work) / "payload"
+            source.write_bytes(b"fixture")
+            binary = Path(work) / "codec"
+            binary.write_text('#!/bin/sh\ncat "$3"\nif [ "$1" = encode ]; then exit 7; fi\n')
+            binary.chmod(0o755)
+            with self.assertRaises(subprocess.CalledProcessError) as failure:
+                check_stream(binary, source)
+            self.assertEqual(failure.exception.returncode, 7)
 
     def test_native_headers(self):
         with tempfile.TemporaryDirectory() as work:

@@ -9,6 +9,18 @@ chunks and a 32-byte raw key. The 8 MiB plaintext cap includes empty
 messages. No passwords, PGN, compression or plaintext fallback.
 Each example uses a disposable key for one round trip.
 
+## Version matching
+
+Treat a draft SDK as one revision-specific unit. Rust and Node use
+`2.0.0-alfa` and Python uses the equivalent preview spelling `2.0.0a0`.
+The SDK build checks these versions against the workspace, records the
+target, bridge digest and adapter versions, and requires private npm
+metadata. Use the same revision even when two builds share a version.
+Keep the original reader and recovery material until a new reader has
+passed recovery checks. A stable SDK needs the applicable v1 and v2
+release gates and [signed download verification](release-process.md).
+Candidate archives are internal test inputs.
+
 ## Rust
 
 Add a path dependency on the local checkout in Cargo.toml.
@@ -157,13 +169,15 @@ and verified absence. A separate unavailable-bus test produced no file.
 
 For Windows and macOS use a disposable OS account with Python keyring.
 Run `python sdk/test_native_store.py PATH_TO_BRIDGE` with the native binary.
-This opt-in test creates and removes a random entry. Record the OS,
-credential service and ACL results separately. Real Electron storage,
-Windows and macOS validation remain open.
+The hosted SDK jobs use disposable runner accounts, a temporary macOS
+keychain and the downloaded bridge. They check cancellation after storage,
+collision rollback, recovery with a fresh provider and deletion. Keep
+the job results with the candidate. These tests do not establish Windows
+ACL policy or exercise a live Electron runtime.
 
 ## Draft distribution
 
-Use a clean checkout and build locally with Python 3.11+ and Node 24.
+Use a clean checkout and build locally with Python 3.12+ and Node 24.
 Run `bash tools/check_sdk.sh` (set PYTHON to select the interpreter).
 This compares two packages of one binary, checks the Rust component
 inventory and runs the adapters in a fresh directory. Archive names

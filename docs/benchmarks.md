@@ -61,6 +61,18 @@ uses separate streaming measurements. The 10 MiB, 100 MiB and 1 GiB draft
 matrix, other platforms, AES comparison, password calibration and isolated
 memory measurements remain open. See [v0 baseline](architecture.md#development-measurements).
 
+## v0 streaming evidence
+
+Run `python3 tools/check_streaming.py target/release/shachofen --corpus`
+on Linux with GNU cmp. The collector pipes each legacy file and a 1 GiB
+zero payload through both processes. It compares all bytes and records
+per-child wait4 peak RSS, elapsed time, executable identity and runner
+details in `streaming.json`. Peak RSS may include launcher memory before
+exec. The extended CI job retains the report and rejects a peak of
+32 MiB or more for either process on the 1 GiB sample. Shared runners
+remain unassessed against the reference machine. Use `--mib 1` for a
+short smoke test. Only the full size accepts `--reference`.
+
 ## Candidate runs
 
 Dispatch [Profile benchmarks](../.github/workflows/benchmarks.yml) at the

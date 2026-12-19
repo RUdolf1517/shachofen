@@ -5,6 +5,7 @@ import sys
 import tempfile
 from threading import Event
 from uuid import uuid4
+from unittest.mock import patch
 
 from desktop import Desktop, system_store
 from shachofen import Shachofen
@@ -20,7 +21,31 @@ def check(binary):
         payload = os.urandom(65537)
         name = Desktop(api, store, service).encrypt(payload, dest, Event())
         try:
-            Desktop(api, system_store(), service).decrypt(name, dest.read_bytes(), out, Event())
+            wire = dest.read_bytes()
+            # Exercise both rollback paths with a real provider and synthetic keys.
+            for cancel in (False, True):
+                stop = Event()
+                next_id = uuid4()
+                def save(namespace, identifier, value):
+                    store.set_password(namespace, identifier, value)
+                    if cancel:
+                        stop.set()
+
+                backend = system_store()
+                expected = InterruptedError if cancel else FileExistsError
+                with patch("desktop.uuid4", return_value=next_id), patch.object(backend, "set_password", save):
+                    try:
+                        Desktop(api, backend, service).encrypt(b"collision", dest, stop)
+                    except expected:
+                        pass
+                    else:
+                        raise RuntimeError("expected cancellation or collision")
+                if store.get_password(service, str(next_id)) is not None:
+                    store.delete_password(service, str(next_id))
+                    raise RuntimeError("rollback retained a credential")
+                if dest.read_bytes() != wire or set(Path(root).iterdir()) != {dest}:
+                    raise RuntimeError("failed publication changed files")
+            Desktop(api, system_store(), service).decrypt(name, wire, out, Event())
             if out.read_bytes() != payload:
                 raise RuntimeError("native round trip failed")
             if os.name == "posix" and any(p.stat().st_mode & 0o077 for p in (dest, out)):

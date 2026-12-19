@@ -4,12 +4,9 @@ set -euo pipefail
 target=$(rustc -vV | sed -n 's/^host: //p')
 exe=shachofen-bridge
 if [[ $target == *windows* ]]; then exe+=.exe; fi
-cargo build --locked --release -p shachofen-v2 --example shachofen-bridge
 mkdir -p target
 work=$(mktemp -d target/sdk-check.XXXXXXXX)
-for dir in dist repeat; do
-  "${PYTHON:-python3}" tools/package_candidate.py "target/release/examples/$exe" "$target" --sdk --out "$work/$dir"
-done
+"${PYTHON:-python3}" tools/package_candidate.py "$target" --sdk --out "$work/dist" --repeat-out "$work/repeat"
 cmp "$work"/{dist,repeat}/*.tar.gz
 mkdir "$work/clean"
 (
