@@ -25,29 +25,15 @@ jobs:
       - uses: actions/checkout@v6
       - run: rustup toolchain install nightly --profile minimal
       - run: cargo +nightly install cargo-fuzz --version 0.13.2 --locked
-      - run: |
-          mkdir -p fuzz/corpus/${{ matrix.target }}
-          cp tests/fixtures/*.pgn tests/fixtures/pgn/*.pgn fuzz/corpus/${{ matrix.target }}/
-          # Keep diagnostic data and failing inputs out of public logs and artifacts.
-          cargo +nightly fuzz run ${{ matrix.target }} -- -max_total_time=14400 -print_final_stats=1 > "$RUNNER_TEMP/validation.log" 2>&1 || {
-            echo "::error::Validation failed. Private follow-up required."
-            exit 1
-          }
-          awk '/^Done [0-9]+ runs in [0-9]+ second/ && $2 > 0 && $5 >= 14400 {ok=1; print $2, $5}
-               END {exit !ok}' "$RUNNER_TEMP/validation.log" > duration.txt
-          {
-            git rev-parse HEAD
-            sha256sum Cargo.lock fuzz/Cargo.lock
-            rustc +nightly -Vv
-            cargo +nightly fuzz --version
-          } > environment.txt
-          echo "Completed 4 hours for ${{ matrix.target }}, shard ${{ matrix.shard }}" >> "$GITHUB_STEP_SUMMARY"
+      - id: evidence
+        run: bash tools/fuzz-review.sh --evidence "${{ matrix.target }}" 14400
+      - run: echo "Completed 4 hours for ${{ matrix.target }}, shard ${{ matrix.shard }}" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v6
         with:
           name: duration-${{ matrix.target }}-${{ matrix.shard }}-${{ github.run_attempt }}
           path: |
-            duration.txt
-            environment.txt
+            ${{ steps.evidence.outputs.directory }}/duration.txt
+            ${{ steps.evidence.outputs.directory }}/environment.txt
           if-no-files-found: error
   compatibility:
     needs: requested
@@ -66,6 +52,11 @@ jobs:
           done
         shell: bash
       - run: python tools/measure.py target/release/shachofen --mib 100
+      - uses: actions/upload-artifact@v6
+        with:
+          name: throughput-${{ github.run_attempt }}
+          path: throughput.json
+          if-no-files-found: error
   memory:
     needs: requested
     runs-on: ubuntu-latest

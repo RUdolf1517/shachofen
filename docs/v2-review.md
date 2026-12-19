@@ -90,7 +90,7 @@ cargo deny --all-features --locked check
 cargo deny --manifest-path fuzz/Cargo.toml --config fuzz/deny.toml --locked check
 set -e
 for target in container encrypted carrier ecc; do
-  bash tools/fuzz-review.sh "$target" 60
+  bash tools/fuzz-review.sh --evidence "$target" 60
 done
 ```
 

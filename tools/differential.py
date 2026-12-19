@@ -27,6 +27,16 @@ def check(path):
         raise ValueError(f"Mismatch: {path}")
 
 
+# One move is legal but carries only four bits. Check the documented
+# distinction between default Rust and the frozen flush rule.
+tail = b"1. a3 *\n"
+default = subprocess.run([args.binary, "decode", "-", "-"], input=tail,
+                         capture_output=True, timeout=60)
+if default.returncode != 3 or default.stdout:
+    raise ValueError("default v0 must reject an incomplete byte")
+if decoded(tail.decode()) or run("decode", tail, "--strict-v0"):
+    raise ValueError("legacy v0 must discard the unaligned block")
+
 for pgn in sorted(FIX.glob("*.pgn")):
     check(pgn.with_suffix(""))
 for pgn in sorted((FIX / "pgn").glob("*.pgn")):

@@ -1,5 +1,6 @@
 """Measure standalone payload throughput and verify recovered bytes on Linux."""
 import argparse
+import measurement_report
 import hashlib
 import random
 import resource
@@ -11,7 +12,10 @@ from pathlib import Path
 parser = argparse.ArgumentParser()
 parser.add_argument("binary")
 parser.add_argument("--mib", type=int, default=1)
+measurement_report.options(parser, "throughput.json")
 args = parser.parse_args()
+if args.mib <= 0 or (args.reference and args.mib != 100):
+    parser.error("positive MiB required, use 100 MiB for reference assessment")
 
 
 def measure(command, src, dst):
@@ -19,8 +23,10 @@ def measure(command, src, dst):
     subprocess.run([args.binary, command, "-q", src, dst], check=True)
     elapsed = time.perf_counter() - start
     rss = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
-    print(command, round(args.mib * 1024 / elapsed, 2), "KiB/s",
+    rate = args.mib * 1024 / elapsed
+    print(command, round(rate, 2), "KiB/s",
           rss, "KiB cumulative child peak RSS", flush=True)
+    return rate
 
 
 def digest(path):
@@ -34,8 +40,12 @@ with tempfile.TemporaryDirectory() as tmp:
     with source.open("wb") as stream:
         for _ in range(args.mib):
             stream.write(rng.randbytes(1 << 20))
-    measure("encode", source, games)
-    measure("decode", games, recovered)
+    enc = measure("encode", source, games)
+    dec = measure("decode", games, recovered)
     if digest(source) != digest(recovered):
         raise ValueError("SHA-256 mismatch")
     print("SHA-256 OK")
+
+measurement_report.save(args, "throughput", {"payload_mib": args.mib,
+                         "encode_kib_s": enc, "decode_kib_s": dec},
+                        enc >= 150 and dec >= 2048)

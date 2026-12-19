@@ -173,6 +173,13 @@ Checksums do not authenticate the publisher. These packages are unsigned
 development artifacts. The optional keyring and Electron host are external
 dependencies outside the Rust inventory.
 
+The CI artifact includes `target/adapters.tar` to preserve executable
+permissions. Extract it into an empty directory and run
+`bash tools/check_sdk_install.sh --verify DIRECTORY` from the checkout.
+CI performs this check after downloading the upload. It checks the exact
+file list and SHA256SUMS before installing both adapters offline and
+round-tripping synthetic bytes through the bundled bridge.
+
 ### Install local adapters
 
 The optional [installation check](../tools/check_sdk_install.sh) builds a

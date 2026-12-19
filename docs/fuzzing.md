@@ -10,7 +10,7 @@ set -e
 rustup toolchain install nightly --profile minimal
 cargo +nightly install cargo-fuzz --version 0.13.2 --locked
 for target in decode pgn container encrypted carrier ecc; do
-  bash tools/fuzz-review.sh "$target" 60
+  bash tools/fuzz-review.sh --evidence "$target" 60
 done
 ```
 
@@ -22,6 +22,13 @@ done
 | encrypted | Rejected raw-key binary input releases no bytes |
 | carrier | Generated segments round-trip and text parsers return normally |
 | ecc | Synthetic damaged archives recover exactly or release no bytes |
+
+Without `--evidence` the runner permits exploratory changes and omits
+`duration.txt`. Evidence mode checks tracked and non-ignored untracked
+files, HEAD and both lockfiles before and after the run. The initial
+corpus digest covers sorted SHA-256 lines including seed names. Only
+`environment.txt` and `duration.txt` (executions and elapsed seconds)
+are public CI artifacts. Keep raw logs and mutated corpora private.
 
 For a continuous day replace 60 with 86400. Running the six commands
 serially needs at least six days. For parallel v0 evidence use **Extended

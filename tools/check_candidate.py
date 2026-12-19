@@ -6,6 +6,8 @@ import statistics
 import subprocess
 import tempfile
 import time
+from threading import Event, Timer
+import measurement_report
 from pathlib import Path
 
 FIX = Path(__file__).resolve().parents[1] / "tests/fixtures"
@@ -19,19 +21,40 @@ def run(binary, *args, expected=0):
     return result.stdout
 
 
-def first_byte(binary, action, source, expected):
-    samples = []
-    for _ in range(10):
-        start = time.perf_counter_ns()
-        with subprocess.Popen([binary, action, "-q", source, "-"],
-                              stdout=subprocess.PIPE) as proc:
+def stream_sample(command, action, expected, timeout=60):
+    expired = Event()
+    start = time.perf_counter_ns()
+    with subprocess.Popen(command, stdout=subprocess.PIPE) as proc:
+        def stop():
+            expired.set()
+            proc.kill()
+
+        timer = Timer(max(0, timeout - (time.perf_counter_ns() - start) / 1e9), stop)
+        timer.start()
+        try:
             first = proc.stdout.read(1)
-            samples.append((time.perf_counter_ns() - start) / 1e6)
-            data = first + proc.stdout.read()
-        if proc.returncode or data != expected:
-            raise RuntimeError(f"{action} stream failed")
+            elapsed = (time.perf_counter_ns() - start) / 1e6
+            data = first + proc.stdout.read(len(expected) + 1)
+            if len(data) > len(expected):
+                proc.kill()
+            proc.wait()
+        finally:
+            timer.cancel()
+            timer.join()
+    if expired.is_set():
+        raise TimeoutError(f"{action} stream timed out after {timeout}s")
+    if proc.returncode or data != expected:
+        raise RuntimeError(f"{action} stream failed")
+    return elapsed
+
+
+def first_byte(binary, action, source, expected):
+    samples = [stream_sample([binary, action, "-q", source, "-"], action, expected)
+               for _ in range(10)]
     print(f"{action} first byte (ms): median={statistics.median(samples):.2f}, "
           f"max={max(samples):.2f}")
+    return {"samples_ms": samples, "median_ms": statistics.median(samples),
+            "max_ms": max(samples)}
 
 
 def check(binary, work):
@@ -64,12 +87,17 @@ def check(binary, work):
     if out.read_bytes() != original:
         raise ValueError("Replacement failed")
     print(f"{len(payloads)} golden files and overwrite checks passed")
-    first_byte(binary, "encode", out, pgn.read_bytes())
-    first_byte(binary, "decode", pgn, original)
+    return {"encode": first_byte(binary, "encode", out, pgn.read_bytes()),
+            "decode": first_byte(binary, "decode", pgn, original)}
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
+    measurement_report.options(parser, "startup.json")
+    args = parser.parse_args()
+    args.binary = args.binary.resolve()
     with tempfile.TemporaryDirectory() as tmp:
-        check(parser.parse_args().binary.resolve(), Path(tmp))
+        samples = check(args.binary, Path(tmp))
+    measurement_report.save(args, "startup", samples,
+                            all(s["median_ms"] < 100 for s in samples.values()))
