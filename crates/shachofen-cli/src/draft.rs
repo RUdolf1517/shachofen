@@ -42,10 +42,10 @@ pub struct Options {
     #[arg(long)]
     passphrase_file: Option<PathBuf>,
     /// Parity records per eight chunks (encode only, 0 to 8).
-    #[arg(long)]
+    #[arg(long, value_parser = clap::value_parser!(u32).range(0..=8))]
     ecc: Option<u32>,
     /// Plaintext chunk size (4096 to 1048576).
-    #[arg(long)]
+    #[arg(long, value_parser = clap::value_parser!(u32).range(4096..=1048576))]
     chunk_size: Option<u32>,
     /// Encode with AES-256-GCM instead of ChaCha20-Poly1305.
     #[arg(long)]

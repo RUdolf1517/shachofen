@@ -292,3 +292,89 @@ fn recovered_file_is_private_and_scratch_is_cleaned() {
     #[cfg(unix)]
     assert_eq!(fs::metadata(&dest).unwrap().permissions().mode() & 0o077, 0);
 }
+
+#[test]
+fn short_stdout_tail() {
+    let dir = tempfile::tempdir().unwrap();
+    let key = dir.path().join("key");
+    fs::write(&key, [9; 32]).unwrap();
+    for compressed in [false, true] {
+        let mut encode = cli("encode");
+        if compressed {
+            encode.arg("--compress");
+        }
+        let archive = encode
+            .arg("--key-file")
+            .arg(&key)
+            .args(["--ecc", "0", "-", "-"])
+            .write_stdin(b"tail")
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone();
+        cli("decode")
+            .arg("--key-file")
+            .arg(&key)
+            .args(["-", "-"])
+            .write_stdin(archive.clone())
+            .assert()
+            .success()
+            .stdout("tail");
+
+        #[cfg(target_os = "linux")]
+        {
+            use std::process::Command;
+            let source = dir.path().join("games");
+            fs::write(&source, archive).unwrap();
+            let result = Command::new(env!("CARGO_BIN_EXE_shachofen"))
+                .args(["decode", "--format", "v2", "--key-file"])
+                .arg(&key)
+                .arg(source)
+                .arg("-")
+                .stdout(fs::File::create("/dev/full").unwrap())
+                .output()
+                .unwrap();
+            assert_eq!(result.status.code(), Some(1));
+        }
+    }
+}
+
+#[test]
+fn validate_ranges_before_credentials_with_open_stdin() {
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+    let dir = tempfile::tempdir().unwrap();
+    let dest = dir.path().join("out");
+    for (flag, value, code) in [
+        ("--ecc", "9", 2),
+        ("--chunk-size", "4095", 2),
+        ("--chunk-size", "1048577", 2),
+        ("--ecc", "0", 7),
+        ("--ecc", "8", 7),
+        ("--chunk-size", "4096", 7),
+        ("--chunk-size", "1048576", 7),
+    ] {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_shachofen"))
+            .args(["encode", "--format", "v2", flag, value, "-"])
+            .arg(&dest)
+            .stdin(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let start = Instant::now();
+        loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                assert_eq!(status.code(), Some(code), "{flag} {value}");
+                break;
+            }
+            if start.elapsed() > Duration::from_secs(5) {
+                let _ = child.kill();
+                child.wait().unwrap();
+                panic!("blocked on input for {flag} {value}");
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!dest.exists());
+    }
+}

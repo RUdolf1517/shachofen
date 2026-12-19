@@ -150,12 +150,21 @@ fn run(cli: Cli) -> Result<(), Error> {
     }
     Ok(())
 }
+fn write_stream<T, E: From<io::Error>>(
+    out: &mut dyn Write,
+    convert: impl FnOnce(&mut dyn Write) -> Result<T, E>,
+) -> Result<T, E> {
+    let result = convert(out)?;
+    out.flush()?;
+    Ok(result)
+}
+
 fn output<T, E: From<io::Error>>(
     args: &Paths,
     convert: impl FnOnce(&mut dyn Write) -> Result<T, E>,
 ) -> Result<T, E> {
     if args.output.as_os_str() == "-" {
-        convert(&mut io::stdout().lock())
+        write_stream(&mut io::stdout().lock(), convert)
     } else {
         if !args.force && args.output.try_exists()? {
             return Err(io::Error::new(
@@ -204,4 +213,25 @@ fn main() -> ExitCode {
             })
         }
     }
+}
+
+#[test]
+fn stream_reports_deferred_errors_only_after_success() {
+    struct Sink;
+    impl Write for Sink {
+        fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+            Ok(data.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Err(io::ErrorKind::BrokenPipe.into())
+        }
+    }
+
+    let deferred = write_stream(&mut Sink, |out| out.write_all(b"tail"));
+    assert_eq!(deferred.unwrap_err().kind(), io::ErrorKind::BrokenPipe);
+    let failed = write_stream(&mut Sink, |_| {
+        Err::<(), _>(io::Error::from(io::ErrorKind::InvalidData))
+    });
+    assert_eq!(failed.unwrap_err().kind(), io::ErrorKind::InvalidData);
 }

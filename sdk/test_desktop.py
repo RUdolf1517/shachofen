@@ -5,7 +5,9 @@ import tempfile
 from threading import Event
 import unittest
 
-from desktop import Desktop, publish
+from unittest.mock import patch
+
+from desktop import CommittedCleanupError, Desktop, publish
 from shachofen import Shachofen
 
 api = Shachofen(Path(sys.argv.pop(1)).resolve(strict=True))
@@ -40,6 +42,23 @@ class Files(unittest.TestCase):
                 Desktop(api, store, "test").encrypt(b"test", Path(root, "a"), stop)
             self.assertFalse(store.items)
             self.assertFalse(list(Path(root).iterdir()))
+
+    def test_cleanup_after_commit_and_collision(self):
+        stop, store = Event(), Memory()
+        with tempfile.TemporaryDirectory() as root:
+            a, b = Path(root, "a"), Path(root, "b")
+            with patch.object(Path, "unlink", side_effect=PermissionError()):
+                with self.assertRaises(CommittedCleanupError) as failure:
+                    Desktop(api, store, "test").encrypt(b"demo", a, stop)
+                error = failure.exception
+                self.assertTrue(error.committed)
+                self.assertTrue(error.temporary_path.samefile(a))
+                with self.assertRaises(FileExistsError):
+                    Desktop(api, store, "test").encrypt(b"other", a, stop)
+            self.assertEqual(list(store.items), [("test", error.identifier)])
+            error.temporary_path.unlink()
+            Desktop(api, store, "test").decrypt(error.identifier, a.read_bytes(), b, stop)
+            self.assertEqual(b.read_bytes(), b"demo")
 
     def test_files(self):
         stop = Event()

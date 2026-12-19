@@ -51,9 +51,12 @@ Record the CPU, RAM, OS, compiler, binary hash, filesystem and background
 load. Run each combination at least three times and report median and range.
 Compute payload KiB/s as bytes divided by 1024 and elapsed seconds.
 
-RSS uses Linux wait4 per child. Temporary usage samples allocated blocks
+Elapsed seconds and per-child RSS use blocking Linux wait4 independently
+of storage polling. Temporary usage samples allocated blocks
 of open files under TMPDIR every 10 ms, excludes the destination and can
-miss peaks. Zero means no blocks observed. The [v1 resource gate](v1-criteria.md)
+miss peaks. Readable blocks survive descriptor closure as a lower bound.
+Zero records an observed zero. A blank field means no usable sample,
+and persistent access denial fails the run. The [v1 resource gate](v1-criteria.md)
 uses separate streaming measurements. The 10 MiB, 100 MiB and 1 GiB draft
 matrix, other platforms, AES comparison, password calibration and isolated
 memory measurements remain open. See [v0 baseline](architecture.md#development-measurements).
