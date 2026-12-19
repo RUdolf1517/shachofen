@@ -43,6 +43,10 @@ any mismatch before accepting new bytes.
 
 ## Cross-build compatibility
 
+The oracle CI job passes one release-mode draft binary to the checker
+to exercise all eight combinations. This checks a single build. For
+cross-build evidence supply two separate binaries.
+
 For two trusted CLI binaries built with `v2-draft` that both support
 0x87–0x8A, run the [cross-build check](../tools/check_draft_compatibility.py)
 with paths to the previous and candidate binaries. Keep them in separate

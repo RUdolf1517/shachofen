@@ -46,11 +46,8 @@ The candidate workflow also checks the inventory and compares two packages built
 ```bash
 set -eo pipefail
 target=x86_64-unknown-linux-gnu
-cargo build --locked --release -p shachofen-cli --target "$target"
 out=$(mktemp -d)
-for name in first second; do
-  python tools/package_candidate.py "target/$target/release/shachofen" "$target" --out "$out/$name"
-done
+python tools/package_candidate.py "$target" --out "$out/first" --repeat-out "$out/second"
 cmp "$out/first/shachofen-$target.tar.gz" "$out/second/shachofen-$target.tar.gz"
 (cd "$out/first" && sha256sum -c *.sha256)
 tar -xzf "$out/first/shachofen-$target.tar.gz" -C "$out"
@@ -60,10 +57,19 @@ python tools/check_candidate.py "$out/shachofen"
 [Packaging](../tools/package_candidate.py) normalizes archive timestamps,
 permissions and ownership. The repeat comparison tests packaging of one
 binary. It does not show that independent compilations reproduce it.
+The tool starts from a clean checkout, selects the executable reported by
+a locked Cargo build in a fresh directory, and checks its CPU separately
+from its target. Static musl builds require readelf and must have neither an
+interpreter nor shared dependencies. Static linkage alone cannot identify
+the libc implementation. The recorded Cargo target supplies that context.
+The build JSON binds the compiler, revision, target, root features,
+lockfile digest, binary digest and inventory digest. The extracted CLI
+must report the expected revision, package version and v0-only format.
+
 The CycloneDX component list covers Cargo normal and build dependencies
 selected for the default CLI and target. Registry hashes identify crate
 archives. It does not attest to the final executable or enumerate native
-libraries. The separate SHA-256 files cover the tarball and inventory.
+libraries. Separate SHA-256 files cover the tarball, build record and inventory.
 
 ## Sigstore release checksums
 
@@ -97,6 +103,13 @@ cosign verify-blob --bundle SHA256SUMS.sigstore.json \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
 sha256sum --strict --check SHA256SUMS
 ```
+
+For a complete release download in its own directory, run
+`python tools/verify_release.py DIRECTORY TAG` from a trusted checkout
+with Python 3.11+ and Cosign on PATH. The tool checks the workflow
+identity and issuer, the legacy preview manifest pin when applicable,
+and exact file coverage. Keep the verifier outside the download directory.
+Unsigned CI bundles cannot pass this release check.
 
 Only use files explicitly listed in the verified manifest. See the
 [Sigstore blob signing guide](https://docs.sigstore.dev/cosign/signing/signing_with_blobs/).

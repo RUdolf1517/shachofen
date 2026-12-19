@@ -42,17 +42,15 @@ jobs:
           python-version: '3.12'
       - run: rustup target add "$TARGET"
       - run: cargo test --workspace --locked --target "$TARGET"
-      - run: cargo build --release --locked --target "$TARGET"
       - name: Smoke test binary and archive with checksum
         run: |
           exe=shachofen
           if [[ "$RUNNER_OS" == Windows ]]; then exe=shachofen.exe; fi
-          python tools/package_candidate.py "target/$TARGET/release/$exe" "$TARGET"
-          python tools/package_candidate.py "target/$TARGET/release/$exe" "$TARGET" --out repeat
+          python tools/package_candidate.py "$TARGET" --repeat-out repeat
           cmp "dist/shachofen-$TARGET.tar.gz" "repeat/shachofen-$TARGET.tar.gz"
           mkdir unpacked
           tar -xzf "dist/shachofen-$TARGET.tar.gz" -C unpacked
-          cmp "target/$TARGET/release/$exe" "unpacked/$exe"
+          cmp "dist/shachofen-$TARGET.build.json" "unpacked/shachofen-$TARGET.build.json"
           cmp "dist/shachofen-$TARGET.cdx.json" "unpacked/shachofen-$TARGET.cdx.json"
           python - <<'PY'
           import hashlib, json

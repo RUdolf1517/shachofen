@@ -84,6 +84,8 @@ jobs:
         run: |
           mkdir verified-adapters
           tar -xf downloaded/target/adapters.tar -C verified-adapters
+          cmp target/sdk-check.*/clean/shachofen-bridge* verified-adapters/shachofen-bridge*
+          cmp target/sdk-check.*/dist/*.build.json downloaded/target/sdk-check.*/dist/*.build.json
           PYTHON=python bash tools/check_sdk_install.sh --verify verified-adapters
       - if: runner.os == 'Linux'
         shell: bash
@@ -91,7 +93,27 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gnome-keyring dbus-daemon libglib2.0-bin
           python -m pip install keyring
-          PYTHON=python bash tools/check_secret_service.sh
+          PYTHON=python bash tools/check_secret_service.sh verified-adapters/shachofen-bridge
+
+      - name: Test native credential storage on disposable hosted runners
+        if: runner.os == 'Windows' || runner.os == 'macOS'
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          python -m pip install keyring
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python sdk/test_native_store.py verified-adapters/shachofen-bridge.exe
+          else
+            # Keep test items out of the default login keychain.
+            original=$(security default-keychain -d user | cut -d '"' -f2)
+            test_chain="$RUNNER_TEMP/shachofen.keychain-db"
+            password=$(openssl rand -hex 32)
+            security create-keychain -p "$password" "$test_chain"
+            trap 'security default-keychain -d user -s "$original"; security delete-keychain "$test_chain"' EXIT
+            security default-keychain -d user -s "$test_chain"
+            security unlock-keychain -p "$password" "$test_chain"
+            python sdk/test_native_store.py verified-adapters/shachofen-bridge
+          fi
 
   bit-coverage:
     runs-on: ubuntu-latest
@@ -128,5 +150,10 @@ jobs:
       - run: cargo check --locked --manifest-path fuzz/Cargo.toml --bins
       - run: cargo build --locked --release
       - run: python tools/differential.py target/release/shachofen
+      - run: python tools/check_streaming.py target/release/shachofen --mib 1 --report target/streaming.json
+      - name: Exercise all eight draft profiles on the release CLI
+        run: |
+          cargo build --release --locked -p shachofen-cli --features v2-draft --target-dir target/draft
+          python tools/check_draft_compatibility.py target/draft/release/shachofen
       - run: cargo build --locked --example rules
       - run: python tools/check_rules.py target/debug/examples/rules

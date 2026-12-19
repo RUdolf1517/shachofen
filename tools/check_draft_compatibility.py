@@ -43,10 +43,14 @@ def check(writer, reader, key):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("previous", type=Path)
+    parser.add_argument("previous", type=Path, nargs="?")
     parser.add_argument("candidate", type=Path)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "key"
-        check(args.previous.resolve(), args.candidate.resolve(), path)
-        check(args.candidate.resolve(), args.previous.resolve(), path)
+        candidate = args.candidate.resolve()
+        if args.previous is None:
+            check(candidate, candidate, path)
+        else:
+            check(args.previous.resolve(), candidate, path)
+            check(candidate, args.previous.resolve(), path)
