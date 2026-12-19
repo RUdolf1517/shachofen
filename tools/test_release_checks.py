@@ -6,11 +6,25 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from check_draft_compatibility import check
 from measure_profiles import run, scratch_sample
 from package_candidate import check_architecture
 
 
 class ReleaseChecks(unittest.TestCase):
+    def test_ignored_parity_option(self):
+        # This writer always emits 0x87, even when asked for one parity record.
+        def fake(args, *, input):
+            if args[1] == "inspect":
+                return (b"draft=0x87 cipher=1 chunk_size=4096 parity=0 compression=none\n"
+                        b"authenticated=data repaired=[]\n")
+            return input
+
+        with tempfile.TemporaryDirectory() as work:
+            with patch("subprocess.check_output", side_effect=fake):
+                with self.assertRaisesRegex(ValueError, "unexpected profile.*'--ecc', '1'"):
+                    check("writer", "reader", Path(work) / "key")
+
     def test_native_headers(self):
         with tempfile.TemporaryDirectory() as work:
             binary = Path(work) / "candidate"

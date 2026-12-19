@@ -20,6 +20,20 @@ def check(writer, reader, key):
         key.write_bytes(os.urandom(32))
         archive = subprocess.check_output(
             [writer, "encode", *credentials, *flags, "-", "-"], input=data)
+        report = subprocess.check_output(
+            [reader, "inspect", *credentials, "-"], input=archive).decode("ascii").splitlines()
+        expected = {
+            "draft": hex(0x87 + 2 * compressed + parity),
+            "cipher": "2" if aes else "1",
+            "chunk_size": "4096",
+            "compression": "zstd" if compressed else "none",
+            "parity": str(int(parity)),
+        }
+        fields = dict(item.split("=", 1) for item in report[0].split()) if report else {}
+        if any(fields.get(k) != v for k, v in expected.items()):
+            raise ValueError(f"unexpected profile for {writer} to {reader} with {flags}")
+        if report[-1] != "authenticated=data repaired=[]":
+            raise ValueError(f"expected intact authenticated data for {writer} to {reader}")
         recovered = subprocess.check_output(
             [reader, "decode", *credentials, "-", "-"], input=archive)
         if recovered != data:

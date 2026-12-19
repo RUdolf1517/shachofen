@@ -54,7 +54,7 @@ pub fn decode(
     let mut count = 0;
     let mut first = true;
     let mut pool = None;
-    let mut consume = |games: &mut Vec<Game>| -> Result<(), Error> {
+    let mut consume = |games: &mut Vec<Game>, bytes: u64| -> Result<(), Error> {
         if games.len() >= 16 {
             if pool.is_none() {
                 let threads = std::thread::available_parallelism()
@@ -86,6 +86,7 @@ pub fn decode(
             if stats.games == 1 {
                 dst.flush()?;
             }
+            stats.bytes_in = bytes;
             stats.bytes_out = dst.1;
             if let Some(cb) = opts.progress {
                 cb(&stats)
@@ -93,7 +94,7 @@ pub fn decode(
         }
         Ok(())
     };
-    let bytes_in = pgn::parse(input, |event| {
+    let bytes_in = pgn::parse_counted(input, |event, bytes| {
         match event {
             Event::Start => batch.push(Game::default()),
             Event::Move(san) => {
@@ -109,7 +110,7 @@ pub fn decode(
             }
             Event::End => {
                 if first || batch.len() >= 256 || count >= 32768 {
-                    consume(&mut batch)?;
+                    consume(&mut batch, bytes)?;
                     first = false;
                     count = 0;
                 }
@@ -117,11 +118,14 @@ pub fn decode(
         }
         Ok(())
     })?;
-    consume(&mut batch)?;
+    consume(&mut batch, bytes_in)?;
     stats.bytes_in = bytes_in;
     emit(pending, true, &mut dst)?;
     dst.flush()?;
     stats.bytes_out = dst.1;
+    if let Some(cb) = opts.progress {
+        cb(&stats);
+    }
     Ok(stats)
 }
 

@@ -86,3 +86,49 @@ fn empty_games_do_not_reorder_or_trim_pending_bits() {
     assert_eq!((stats.games, stats.moves), (259, 2));
     assert_eq!(output, [1]);
 }
+
+#[test]
+fn decode_progress_includes_pending_tail_and_batched_input() {
+    use std::cell::RefCell;
+    for strict_v0 in [false, true] {
+        for games in [1, 520] {
+            let input = "1. a3 a5 *\n".repeat(games);
+            let snapshots = RefCell::new(Vec::new());
+            let mut out = Vec::new();
+            let stats = shachofen_core::decode(
+                input.as_bytes(),
+                &mut out,
+                &shachofen_core::DecodeOptions {
+                    strict_v0,
+                    progress: Some(&|s| {
+                        snapshots
+                            .borrow_mut()
+                            .push([s.games, s.moves, s.bytes_in, s.bytes_out])
+                    }),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            let seen = snapshots.into_inner();
+            assert_eq!(seen.len(), games + 1);
+            assert_eq!(seen[0][2], 11);
+            assert!(seen.windows(2).all(|w| (0..4).all(|i| w[0][i] <= w[1][i])));
+            if games > 1 {
+                assert_eq!(seen[1][2], 257 * 11);
+                assert_eq!(seen[257][2], 513 * 11);
+            }
+            let totals = [stats.games, stats.moves, stats.bytes_in, stats.bytes_out];
+            assert_eq!(seen.last(), Some(&totals));
+            assert_eq!(
+                totals,
+                [
+                    games as u64,
+                    2 * games as u64,
+                    input.len() as u64,
+                    games as u64
+                ]
+            );
+            assert_eq!(out.len(), games);
+        }
+    }
+}

@@ -25,6 +25,7 @@ const KEY: Failure = Failure(7, "missing or invalid key");
 const AUTH: Failure = Failure(5, "authentication failed");
 const FORMAT: Failure = Failure(3, "invalid draft v2 format");
 const USAGE: Failure = Failure(2, "incompatible v2 options");
+#[derive(Debug)]
 pub struct Failure(pub u8, pub &'static str);
 impl From<io::Error> for Failure {
     fn from(_: io::Error) -> Self {
@@ -95,8 +96,19 @@ fn read(path: &Path) -> Result<Archive<Spool>> {
     }
     Ok(a)
 }
-fn verify(a: &Archive<Spool>, key: &Credential, mut out: impl Write) -> Result<Vec<u32>> {
-    let status = a.inspect(STORED_LIMIT).map_err(|_| FORMAT)?;
+fn statuses(a: &Archive<impl Records>) -> Result<Vec<Status>> {
+    a.inspect(STORED_LIMIT).map_err(|e| match e.kind() {
+        io::ErrorKind::InvalidData => FORMAT,
+        _ => e.into(),
+    })
+}
+
+fn verify(
+    a: &Archive<impl Records>,
+    key: &Credential,
+    mut out: impl Write,
+    report: Option<&[Status]>,
+) -> Result<Vec<u32>> {
     let mut frame = if a.compressed() {
         Some(storage::private_file()?)
     } else {
@@ -106,18 +118,23 @@ fn verify(a: &Archive<Spool>, key: &Credential, mut out: impl Write) -> Result<V
         Some(file) => (file, STORED_LIMIT),
         None => (&mut out, LIMIT),
     };
-    let repaired = a
-        .decrypt_with_repairs(dst, limit, key, Spool::new()?)
-        .map_err(|e| {
-            if e.kind() != io::ErrorKind::InvalidData {
-                return e.into();
-            }
-            if status.contains(&Status::Missing) {
+    let repaired = match a.decrypt_with_repairs(dst, limit, key, Spool::new()?) {
+        Ok(repaired) => repaired,
+        Err(e) if e.kind() != io::ErrorKind::InvalidData => return Err(e.into()),
+        Err(_) => {
+            // Decode needs CRC diagnostics only on failure. Keyed inspection
+            // already produced the same report before checking authentication.
+            let missing = match report {
+                Some(status) => status.contains(&Status::Missing),
+                None => statuses(a)?.contains(&Status::Missing),
+            };
+            return Err(if missing {
                 Failure(6, "unrecoverable missing or malformed records")
             } else {
                 AUTH
-            }
-        })?;
+            });
+        }
+    };
     if let Some(mut file) = frame {
         file.rewind()?;
         compression::unpack(file, out)?;
@@ -126,8 +143,11 @@ fn verify(a: &Archive<Spool>, key: &Credential, mut out: impl Write) -> Result<V
 }
 fn inspect(path: &Path, opts: &Options) -> Result<()> {
     let a = read(path)?;
-    let status = a.inspect(STORED_LIMIT).map_err(|_| FORMAT)?;
-    let mut out = io::stdout().lock();
+    report_archive(&a, opts, io::stdout().lock())
+}
+
+fn report_archive(a: &Archive<impl Records>, opts: &Options, mut out: impl Write) -> Result<()> {
+    let status = statuses(a)?;
     let g = &a.global;
     let field = |i: usize| u32::from_le_bytes([g[i], g[i + 1], g[i + 2], g[i + 3]]);
     writeln!(
@@ -146,7 +166,7 @@ fn inspect(path: &Path, opts: &Options) -> Result<()> {
         writeln!(out, "record={i} status={s:?}")?;
     }
     if opts.key_file.is_some() || opts.passphrase_file.is_some() {
-        let repaired = verify(&a, &opts.credential()?, io::sink())?;
+        let repaired = verify(a, &opts.credential()?, io::sink(), Some(&status))?;
         writeln!(out, "authenticated=data repaired={repaired:?}")?;
     } else {
         writeln!(out, "authenticated=unchecked")?;
@@ -195,7 +215,7 @@ fn convert(p: &Paths, encode: bool) -> Result<()> {
             }
         } else {
             let a = read(&p.input)?;
-            let repaired = verify(&a, &key, out)?;
+            let repaired = verify(&a, &key, out, None)?;
             if !p.quiet && (p.stats || !repaired.is_empty()) {
                 eprintln!("records={} repaired={repaired:?}", a.records.count())
             }
@@ -223,4 +243,88 @@ pub fn dispatch(action: &Action) -> Option<Result<()>> {
         Action::Inspect { input, .. } if !opts.encoding_flags() => inspect(input, opts),
         _ => Err(USAGE),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    struct Counted {
+        slots: Vec<Option<Vec<u8>>>,
+        loads: Cell<usize>,
+        fail: bool,
+    }
+
+    impl Records for Counted {
+        fn count(&self) -> usize {
+            self.slots.len()
+        }
+        fn append(&mut self, _: Option<Vec<u8>>) -> io::Result<()> {
+            unreachable!()
+        }
+        fn load(&self, index: usize) -> io::Result<Option<Vec<u8>>> {
+            self.loads.set(self.loads.get() + 1);
+            if self.fail {
+                return Err(io::Error::other("private scratch detail"));
+            }
+            self.slots.load(index)
+        }
+    }
+
+    #[test]
+    fn inspection_and_decode_io_and_load_counts() {
+        let bytes = vec![3; 9 * 4096];
+        let key = Credential::read_key(&[7; 32][..]).unwrap();
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        file.write_all(&[7; 32]).unwrap();
+        let opts = Options {
+            key_file: Some(file.path().into()),
+            ..Options::default()
+        };
+        let raw = shachofen_v2::encrypted::ecc::encrypt(
+            bytes.as_slice(),
+            Header::new(bytes.len() as u64, 4096).unwrap(),
+            Suite::default(),
+            &key,
+            Layout::default(),
+        )
+        .unwrap();
+        let mut a = Archive {
+            global: raw.global,
+            records: Counted {
+                slots: raw.records,
+                loads: Cell::new(0),
+                fail: false,
+            },
+        };
+        let mut report = Vec::new();
+        report_archive(&a, &opts, &mut report).unwrap();
+        assert!(
+            String::from_utf8(report)
+                .unwrap()
+                .contains("authenticated=data repaired=[]")
+        );
+        // 9 data and 4 parity for the report, then two authenticated data passes.
+        assert_eq!(a.records.loads.replace(0), 13 + 18);
+        let mut out = Vec::new();
+        verify(&a, &key, &mut out, None).unwrap();
+        assert_eq!(out, bytes);
+        assert_eq!(a.records.loads.replace(0), 18);
+
+        for (fail, expected) in [(true, Failure(1, "I/O error")), (false, FORMAT)] {
+            a.records.fail = fail;
+            if !fail {
+                a.global[4] = 0;
+            }
+            let mut out = Vec::new();
+            for err in [
+                report_archive(&a, &opts, &mut out).unwrap_err(),
+                verify(&a, &key, &mut out, None).unwrap_err(),
+            ] {
+                assert_eq!((err.0, err.1), (expected.0, expected.1));
+            }
+            assert!(out.is_empty());
+        }
+    }
 }

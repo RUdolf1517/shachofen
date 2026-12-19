@@ -47,7 +47,10 @@ For two trusted CLI binaries built with `v2-draft` that both support
 0x87–0x8A, run the [cross-build check](../tools/check_draft_compatibility.py)
 with paths to the previous and candidate binaries. Keep them in separate
 target directories. The tool uses synthetic random data and disposable
-keys in a private directory. It compares recovered bytes in both directions
+keys in a private directory. The other build inspects each archive with its
+key and must confirm the profile ID, cipher, 4096-byte chunks, compression,
+parity and successful authentication without repairs. The check compares
+recovered bytes in both directions
 for both AEAD suites, with and without Zstd and with zero or one parity
 record. A mismatch or nonzero CLI exit fails the check. This test does
 not apply to retired 0x83–0x86 profiles.
