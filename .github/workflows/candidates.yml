@@ -7,6 +7,7 @@ on:
       - 'Cargo.*'
       - 'rust-toolchain.toml'
       - 'tools/check_candidate.py'
+      - 'tools/measurement_report.py'
       - 'tools/package_candidate.py'
       - 'tests/fixtures/**'
       - '.github/workflows/candidates.yml'
@@ -65,7 +66,7 @@ jobs:
           if not {"shachofen-core", "shachofen-cli"} <= names or "shachofen-v2" in names:
               raise SystemExit("Unexpected default build inventory")
           PY
-          python tools/check_candidate.py "unpacked/$exe"
+          python tools/check_candidate.py "unpacked/$exe" --report "dist/shachofen-$TARGET-startup.json"
       - uses: actions/upload-artifact@v6
         with:
           name: shachofen-${{ matrix.target }}

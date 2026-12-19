@@ -189,6 +189,21 @@ for decode, not PGN bytes.
 | Memory, 1 GiB input | < 32 MiB | < 16 MiB |
 | Startup to first output | < 100 ms | < 50 ms |
 
+On the reference machine, run `python tools/check_candidate.py BINARY --reference`
+and `python tools/measure.py BINARY --mib 100 --reference`. Assess the median
+of ten first-byte times for each action on the PNG fixture. Both medians
+must be below 100 ms. Record maxima for diagnosis. Each invocation has
+a 60-second deadline covering the output stream and process exit.
+Throughput uses the full elapsed time per action for one verified 100 MiB
+seeded random payload. Both minimum rates must hold.
+
+The default JSON reports (`startup.json`, `throughput.json`) include binary
+identity and runner details. Override the destination with `--report`.
+Shared Actions runs and local runs without `--reference` report
+`unassessed`. Only an explicit local reference assessment can pass or
+fail these individual thresholds. Memory and other release criteria remain
+separate.
+
 Additional requirements:
 
 - [ ] No full-file buffering in the codec (verified by a memory test).

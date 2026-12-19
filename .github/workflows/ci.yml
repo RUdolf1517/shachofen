@@ -45,7 +45,9 @@ jobs:
         with:
           python-version: '3.12'
       - if: runner.os == 'Linux'
-        run: python tools/test_release_checks.py
+        run: |
+          python tools/test_release_checks.py
+          python tools/test_validation.py
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
@@ -56,6 +58,7 @@ jobs:
           python -m pip install setuptools wheel
           bash tools/check_sdk.sh
           bash tools/check_sdk_install.sh target/sdk-check.*/clean target/adapters
+          tar -cf target/adapters.tar -C target/adapters .
       - name: Record Argon2id costs on this runner
         shell: bash
         run: |
@@ -68,11 +71,20 @@ jobs:
           name: sdk-${{ matrix.os }}-${{ github.run_attempt }}
           path: |
             target/sdk-check.*/dist/*
-            target/adapters/*.whl
-            target/adapters/*.tgz
+            target/adapters.tar
             measurements/*
           if-no-files-found: error
           retention-days: 14
+      - uses: actions/download-artifact@v7
+        with:
+          name: sdk-${{ matrix.os }}-${{ github.run_attempt }}
+          path: downloaded
+      - name: Verify the uploaded adapters with their matching bridge
+        shell: bash
+        run: |
+          mkdir verified-adapters
+          tar -xf downloaded/target/adapters.tar -C verified-adapters
+          PYTHON=python bash tools/check_sdk_install.sh --verify verified-adapters
       - if: runner.os == 'Linux'
         shell: bash
         run: |
@@ -95,6 +107,16 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+      - name: Provision the pinned Rust toolchain in a fresh home
+        run: |
+          export RUSTUP_HOME="$(mktemp -d "$RUNNER_TEMP/oracle.XXXXXXXX")"
+          export RUSTUP_TOOLCHAIN="$(python -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml", "rb"))["toolchain"]["channel"])')"
+          echo "RUSTUP_HOME=$RUSTUP_HOME" >> "$GITHUB_ENV"
+          echo "RUSTUP_TOOLCHAIN=$RUSTUP_TOOLCHAIN" >> "$GITHUB_ENV"
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+          rustc -Vv
+          cargo -V
+          git rev-parse HEAD
       - run: python -m pip install -r tools/requirements-oracle.txt "cryptography>=44"
       - run: python tools/v2_carrier.py | diff - crates/shachofen-carrier/tests/vector.pgn
       - run: python tools/oracle.py selftest

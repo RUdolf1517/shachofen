@@ -13,7 +13,19 @@ no authentication and no integrity check.
 - Reference chess library: `python-chess` 2.0.0
 - Container: ordinary PGN, one or more standard chess games
 - Payload alphabet: arbitrary bytes
-- Expansion factor: roughly **13–14×** for real data (measured), up to ~21× for tiny inputs due to PGN headers
+Each game adds a header and result even when the payload is tiny. Move
+text varies with the positions reached and the number of games. These
+[fixtures](../tests/fixtures/manifest.json) and [measurements](benchmarks.md)
+illustrate the range. They establish no upper bound.
+
+| Payload | Input bytes | PGN bytes | Expansion |
+|---|---:|---:|---:|
+| Empty | 0 | 94 | Undefined |
+| Single byte 0x00 | 1 | 103 | 103× |
+| Single byte 0xFF | 1 | 104 | 104× |
+| PNG fixture | 895 | 12,231 | 13.7× |
+| Seeded random | 1,024 | 14,078 | 13.7× |
+| All zeros | 1,024 | 26,194 | 25.6× |
 
 ---
 
@@ -120,6 +132,9 @@ Notes:
 
 ## 4. Decoding algorithm
 
+For streams produced by the v0 encoder, the recovered bit count is a
+multiple of eight. The following pseudocode assumes such a stream.
+
 ```
 games   := parse_pgn(pgn_text)
 out     := []            # bits
@@ -139,7 +154,8 @@ for gi, game in enumerate(games):
         out.append(msb_bits(idx, k))     # zero-padded to k
         board.push(move)
 
-write_bytes(out, msb_first, truncate_partial_byte)
+assert len(out) mod 8 == 0
+write_bytes(out, msb_first)
 ```
 
 Notes:
@@ -147,12 +163,21 @@ Notes:
 - The special case for the last move of the last game reconstructs the
   truncated final chunk. Without it, the trailing padding bits would be
   interpreted as data.
-- Decoding does not validate that the PGN is well-formed beyond what the PGN
-  parser does, and does not verify that the moves are legal. Illegal moves are
-  an error.
-- Any leftover bits shorter than one byte at the very end are discarded.
 - The decoder never consults the encoder's terminal predicate; game boundaries
   are taken from the PGN itself.
+
+### Inputs outside the encoder contract
+
+The frozen Python decoder looks up each parsed mainline move in the sorted
+legal moves. The Python PGN parser can recover a prefix after a parse error.
+The decoder does not check the parser's error list. Both Rust modes check
+move legality and apply the Rust parser's limits.
+
+| Decoder | End of an unaligned stream | Result for `1. a3 *` (four bits) |
+|---|---|---|
+| Frozen Python | Flush only when a whole move ends on a byte boundary. Drop the entire remaining block, including any complete bytes in it. | Success, zero bytes |
+| Default Rust | Emit complete bytes as they become available. Reject an incomplete final byte or an index outside the allowed width. | Exit 3, zero bytes |
+| Rust `--strict-v0` | Follow the Python flush rule and preserve at least one bit per move. Reject an unaligned pending buffer exceeding 1 MiB of complete bytes. | Exit 0, zero bytes |
 
 ---
 
@@ -178,7 +203,7 @@ either reproduce or deliberately document as a divergence.
 | ID | Behaviour | Reachable from encoder? | Rust decision |
 |----|-----------|------------------------|---------------|
 | Q1 | `to_binary_string(0, 0)` returns `"0"`, so when `k == 0` the move table is empty and **no move is played**; an empty file produces an empty game. | Yes (empty input; `k == 0` otherwise implies EOF) | Reproduce exactly. |
-| Q2 | Decoder builds `bin(index)[2:]`, which is `"0"` for index 0, then pads to `k`; for `k == 0` it emits **one** spurious bit. | No (encoder never encodes a move from a one-legal-move position) | Reproduce in strict v0 mode for byte-identical output on arbitrary PGN. |
+| Q2 | Decoder builds `bin(index)[2:]`, which is `"0"` for index 0, then pads to `k`; for `k == 0` it emits **one** spurious bit. | No (encoder never encodes a move from a one-legal-move position) | Reproduce in strict v0 mode within the documented parser and buffer limits. |
 | Q3 | Encoder holds the whole input file and all PGN games in memory. | Yes | Do **not** reproduce; stream in Rust. |
 | Q4 | Decoder loads all games before writing. | Yes | Do **not** reproduce; stream game-by-game. |
 | Q5 | No length/checksum: a corrupted or unrelated PGN silently decodes to garbage. | Yes | Preserve v0. Encrypted drafts use a separate container. |

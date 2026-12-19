@@ -59,7 +59,7 @@ Keep the compressed frame fixed when comparing encryption across encoders.
 
 Run **Extended v0 checks** manually for decode and pgn. Each gets six
 four-hour jobs. Run the four [draft targets](fuzzing.md) separately.
-For a continuous day use `bash tools/fuzz-review.sh decode 86400` and repeat
+For a continuous day use `bash tools/fuzz-review.sh --evidence decode 86400` and repeat
 for each required target. Keep the environment file, log, exit status and
 any failure artifacts privately. Count completed duration only. Exclude
 cancelled jobs and duplicate retries. Confirm the final DONE line, elapsed

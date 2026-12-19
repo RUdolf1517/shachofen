@@ -99,7 +99,9 @@ It verifies the decoded payloads of all golden games, file round trips,
 overwrite refusal and preservation after a failed forced replacement.
 It also records the median and maximum time to the first stdout byte over
 ten processes for each direction using the 895-byte PNG. These timings
-include process startup. The candidate workflow tests the executable
+include process startup. Each stream has a 60-second timeout. Startup and
+throughput reports default to `unassessed`. Use `--reference` only on the
+[reference machine](../docs/v1-criteria.md). The candidate workflow tests the executable
 extracted from the archive before uploading it. See [packaging and inventory](../docs/release-process.md) for reproduction.
 
 ### Native SDK and profile checks
