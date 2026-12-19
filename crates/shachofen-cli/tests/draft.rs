@@ -298,7 +298,7 @@ fn short_stdout_tail() {
     let dir = tempfile::tempdir().unwrap();
     let key = dir.path().join("key");
     fs::write(&key, [9; 32]).unwrap();
-    for compressed in [false, true] {
+    for (compressed, parity) in [(false, "0"), (true, "0"), (true, "1")] {
         let mut encode = cli("encode");
         if compressed {
             encode.arg("--compress");
@@ -306,13 +306,26 @@ fn short_stdout_tail() {
         let archive = encode
             .arg("--key-file")
             .arg(&key)
-            .args(["--ecc", "0", "-", "-"])
+            .args(["--chunk-size", "4096", "--ecc", parity, "-", "-"])
             .write_stdin(b"tail")
             .assert()
             .success()
             .get_output()
             .stdout
             .clone();
+        if parity == "1" {
+            let inspection = cli("inspect")
+                .arg("--key-file")
+                .arg(&key)
+                .arg("-")
+                .write_stdin(archive.clone())
+                .assert()
+                .success();
+            let report = std::str::from_utf8(&inspection.get_output().stdout).unwrap();
+            assert!(report.starts_with("draft=0x8a cipher=1 "));
+            assert!(report.contains("parity=1 compression=zstd"));
+            assert!(report.contains("authenticated=data repaired=[]"));
+        }
         cli("decode")
             .arg("--key-file")
             .arg(&key)

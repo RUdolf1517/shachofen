@@ -27,6 +27,13 @@ pub fn parse(
     input: impl Read,
     mut receive: impl FnMut(Event<'_>) -> Result<(), Error>,
 ) -> Result<u64, Error> {
+    parse_counted(input, |event, _| receive(event))
+}
+
+pub(crate) fn parse_counted(
+    input: impl Read,
+    mut receive: impl FnMut(Event<'_>, u64) -> Result<(), Error>,
+) -> Result<u64, Error> {
     let mut src = BufReader::new(input);
     let mut line = String::new();
     let (mut active, mut seen) = (false, false);
@@ -73,7 +80,7 @@ pub fn parse(
                 return Err(Error::Invalid("bad or unsupported tag"));
             }
             if !active {
-                receive(Event::Start)?;
+                receive(Event::Start, bytes)?;
                 active = true;
             }
             continue;
@@ -83,14 +90,14 @@ pub fn parse(
                 break;
             }
             if !active {
-                receive(Event::Start)?;
+                receive(Event::Start, bytes)?;
                 active = true;
             }
             if matches!(token, "*" | "1-0" | "0-1" | "1/2-1/2") {
                 if needs_move {
                     return Err(Error::Invalid("move number without move"));
                 }
-                receive(Event::End)?;
+                receive(Event::End, bytes)?;
                 active = false;
                 ply = 0;
                 seen = true;
@@ -114,7 +121,7 @@ pub fn parse(
             if san.len() > 12 || !san.is_ascii() {
                 return Err(Error::Invalid("bad move token"));
             }
-            receive(Event::Move(san))?;
+            receive(Event::Move(san), bytes)?;
             needs_move = false;
             ply = ply.checked_add(1).ok_or(Error::Invalid("too many moves"))?;
         }

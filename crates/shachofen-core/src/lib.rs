@@ -39,6 +39,9 @@ pub struct EncodeOptions<'a> {
 pub struct DecodeOptions<'a> {
     pub format: Format,
     pub strict_v0: bool,
+    /// Per game, bytes_in counts complete lines parsed through this batch,
+    /// excluding buffered read-ahead. Games in one batch share the same count.
+    /// On success a final callback after flushing matches the returned totals.
     pub progress: Callback<'a>,
 }
 struct Count<T>(T, u64);
