@@ -1,5 +1,6 @@
 """Linux release measurements with synthetic input and disposable credentials."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import csv
 import hashlib
 import os
@@ -8,6 +9,7 @@ import random
 import subprocess
 import sys
 import tempfile
+from threading import Event
 import time
 
 PROFILES = {
@@ -19,38 +21,63 @@ PROFILES = {
 }
 
 
-def run(args, scratch):
-    start = time.monotonic()
-    disk = 0
-    missed = 0
-    samples = 0
-    with subprocess.Popen(args, env=dict(os.environ, TMPDIR=str(scratch))) as proc:
-        while True:
-            pid, status, usage = os.wait4(proc.pid, os.WNOHANG)
-            if pid:
-                proc.returncode = os.waitstatus_to_exitcode(status)
-                if proc.returncode:
-                    raise subprocess.CalledProcessError(proc.returncode, args)
-                if missed:
-                    print(f"Skipped {missed} unreadable /proc samples", file=sys.stderr)
-                    if not samples:
-                        raise PermissionError("No readable temporary storage samples")
-                return round(time.monotonic() - start, 3), usage.ru_maxrss, disk
-            files = {}
+def scratch_sample(directory, scratch):
+    files = {}
+    incomplete = False
+    try:
+        for fd in directory.iterdir():
             try:
-                for fd in Path(f"/proc/{proc.pid}/fd").iterdir():
-                    if os.readlink(fd).startswith(str(scratch) + "/"):
-                        st = fd.stat()
-                        files[st.st_ino] = st.st_blocks * 512
+                if os.readlink(fd).startswith(str(scratch) + "/"):
+                    st = fd.stat()
+                    files[st.st_dev, st.st_ino] = st.st_blocks * 512
             except (FileNotFoundError, ProcessLookupError):
-                pass  # The child exited or closed a descriptor.
-            except PermissionError:
-                # Linux may revoke access as the child exits. Keep reaping via wait4.
-                missed += 1
-            else:
-                samples += 1
-                disk = max(disk, sum(files.values()))
-            time.sleep(0.01)
+                incomplete = True
+    except (FileNotFoundError, ProcessLookupError):
+        incomplete = True
+    if incomplete and not files:
+        return None
+    return sum(files.values())
+
+
+def sample_peak(pid, scratch, stopped, interval):
+    directory = Path(f"/proc/{pid}/fd")
+    disk = None
+    denied = 0
+    while not stopped.is_set():
+        try:
+            sample = scratch_sample(directory, scratch)
+        except PermissionError:
+            # procfs can revoke access during exit before wait4 returns.
+            if stopped.wait(0.001):
+                break
+            denied += 1
+        else:
+            if sample is not None:
+                disk = max(disk or 0, sample)
+        if stopped.wait(interval):
+            break
+    if denied:
+        print(f"Skipped {denied} unreadable /proc samples", file=sys.stderr)
+        if disk is None:
+            raise PermissionError("No readable temporary storage samples")
+    return disk
+
+
+def run(args, scratch, *, interval=0.01):
+    stopped = Event()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        start = time.monotonic_ns()
+        with subprocess.Popen(args, env=dict(os.environ, TMPDIR=str(scratch))) as proc:
+            peak = pool.submit(sample_peak, proc.pid, scratch, stopped, interval)
+            try:
+                _, status, usage = os.wait4(proc.pid, 0)
+                elapsed = time.monotonic_ns() - start
+                proc.returncode = os.waitstatus_to_exitcode(status)
+            finally:
+                stopped.set()
+            if proc.returncode:
+                raise subprocess.CalledProcessError(proc.returncode, args)
+            return elapsed / 1e9, usage.ru_maxrss, peak.result()
 
 
 def digest(path):

@@ -108,7 +108,14 @@ identifier = worker.encrypt(b"example", "demo.enc", stop)
 worker.decrypt(identifier, open("demo.enc", "rb").read(), "demo.out", stop)
 ```
 
-Record the returned identifier in private application metadata. Use a
+Record the returned identifier in private application metadata. If
+`CommittedCleanupError` is raised, the destination is already published.
+For encryption, save `error.identifier` and keep its credential. Remove
+the extra private hard link at `error.temporary_path` once possible.
+Decryption can raise the same exception with a null identifier and a
+temporary copy of plaintext. Avoid retrying publication in either case.
+
+Use a
 separate service namespace per application. In Rust run the byte API in a
 blocking worker and obtain keys through your host's credential provider.
 In Electron, after app readiness, use [desktop.mjs](../sdk/desktop.mjs)

@@ -21,7 +21,18 @@ def system_store():
     return Keyring()
 
 
-def publish(destination, data, cancelled, *, before_commit=None, rollback=None):
+class CommittedCleanupError(OSError):
+    """The destination exists. Retain the identifier and clean up the private copy."""
+
+    committed = True
+
+    def __init__(self, temporary_path, identifier):
+        super().__init__("destination committed but temporary file cleanup failed")
+        self.temporary_path = temporary_path
+        self.identifier = identifier
+
+
+def publish(destination, data, cancelled, *, before_commit=None, rollback=None, identifier=None):
     """The hard link is the commit point. Unsupported filesystems fail closed."""
     path = Path(destination).absolute()
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as out:
@@ -45,9 +56,18 @@ def publish(destination, data, cancelled, *, before_commit=None, rollback=None):
                 if rollback is not None:
                     rollback()
                 raise
-        finally:
-            out.close()
+        except BaseException as original:
+            try:
+                out.close()
+                temp.unlink()
+            except OSError as cleanup:
+                if hasattr(original, "add_note"):  # Python 3.11+
+                    original.add_note(f"Temporary file cleanup also failed: {cleanup}")
+            raise
+        try:
             temp.unlink()
+        except OSError as cleanup:
+            raise CommittedCleanupError(temp, identifier) from cleanup
 
 
 class Desktop:
@@ -72,7 +92,8 @@ class Desktop:
                 raise RuntimeError("key storage failed")
 
         # Keep the new credential on ambiguous I/O failures after a link attempt.
-        publish(destination, wire, cancelled, before_commit=save, rollback=remove)
+        publish(destination, wire, cancelled, before_commit=save, rollback=remove,
+                identifier=name)
         return name
 
     def _key(self, name):

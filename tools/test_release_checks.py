@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from measure_profiles import run
+from measure_profiles import run, scratch_sample
 from package_candidate import check_architecture
 
 
@@ -29,6 +29,34 @@ class ReleaseChecks(unittest.TestCase):
                     binary.write_bytes(b"!" + binary.read_bytes()[1:])
                     with self.assertRaises(ValueError):
                         check_architecture(binary, targets[index])
+
+    @unittest.skipUnless(sys.platform == "linux", "requires Linux procfs")
+    def test_partial_scan(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            data = root / "data"
+            data.write_bytes(b"x" * 8192)
+            fd = root / "fd"
+            fd.symlink_to(data)
+            blocks = data.stat().st_blocks * 512
+            self.assertGreater(blocks, 0)
+            with patch.object(Path, "iterdir", return_value=[fd, root / "gone", fd]):
+                self.assertEqual(scratch_sample(root, root), blocks)
+            self.assertIsNone(scratch_sample(root / "vanished", root))
+            empty = root / "empty"
+            empty.mkdir()
+            self.assertEqual(scratch_sample(empty, root), 0)
+
+    @unittest.skipUnless(sys.platform == "linux", "requires Linux procfs")
+    @patch("measure_profiles.scratch_sample", return_value=None)
+    def test_wait_independent_of_polling(self, _sample):
+        with tempfile.TemporaryDirectory() as work:
+            with patch("measure_profiles.time.monotonic_ns", side_effect=[100, 123556]):
+                elapsed, rss, disk = run(["/bin/true"], work, interval=5)
+            self.assertIsNone(disk)
+            self.assertEqual(elapsed, 0.000123456)
+            self.assertGreaterEqual(rss, 0)
+            self.assertLess(run(["/bin/true"], work, interval=5)[0], 2)
 
     @unittest.skipUnless(sys.platform == "linux", "requires Linux procfs")
     def test_procfs(self):
