@@ -2,6 +2,7 @@
 from pathlib import Path
 import os
 import sys
+import subprocess
 import tempfile
 from threading import Event
 from uuid import uuid4
@@ -45,7 +46,10 @@ def check(binary):
                     raise RuntimeError("rollback retained a credential")
                 if dest.read_bytes() != wire or set(Path(root).iterdir()) != {dest}:
                     raise RuntimeError("failed publication changed files")
-            Desktop(api, system_store(), service).decrypt(name, wire, out, Event())
+            # A new interpreter receives the identifier, never the key or plaintext.
+            subprocess.run([sys.executable, str(Path(__file__).resolve()), str(binary),
+                            "--recover", service, str(dest), str(out)],
+                           input=name, text=True, check=True, timeout=60)
             if out.read_bytes() != payload:
                 raise RuntimeError("native round trip failed")
             if os.name == "posix" and any(p.stat().st_mode & 0o077 for p in (dest, out)):
@@ -75,5 +79,12 @@ def unavailable(binary):
 
 
 if __name__ == "__main__":
-    test = unavailable if sys.argv[2:] == ["--unavailable"] else check
-    test(Path(sys.argv[1]).resolve(strict=True))
+    binary = Path(sys.argv[1]).resolve(strict=True)
+    if sys.argv[2:3] == ["--recover"]:
+        service, src, dst = sys.argv[3:]
+        Desktop(Shachofen(binary), system_store(), service).decrypt(
+            sys.stdin.read(), Path(src).read_bytes(), Path(dst), Event())
+    elif sys.argv[2:] == ["--unavailable"]:
+        unavailable(binary)
+    else:
+        check(binary)

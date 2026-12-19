@@ -9,6 +9,7 @@ on:
       - 'tools/check_candidate.py'
       - 'tools/measurement_report.py'
       - 'tools/package_candidate.py'
+      - 'tools/verify_candidate.py'
       - 'tests/fixtures/**'
       - '.github/workflows/candidates.yml'
 permissions:
@@ -48,22 +49,7 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then exe=shachofen.exe; fi
           python tools/package_candidate.py "$TARGET" --repeat-out repeat
           cmp "dist/shachofen-$TARGET.tar.gz" "repeat/shachofen-$TARGET.tar.gz"
-          mkdir unpacked
-          tar -xzf "dist/shachofen-$TARGET.tar.gz" -C unpacked
-          cmp "dist/shachofen-$TARGET.build.json" "unpacked/shachofen-$TARGET.build.json"
-          cmp "dist/shachofen-$TARGET.cdx.json" "unpacked/shachofen-$TARGET.cdx.json"
-          python - <<'PY'
-          import hashlib, json
-          from pathlib import Path
-          for item in Path("dist").glob("*.sha256"):
-              digest, name = item.read_text().split()
-              if hashlib.sha256((item.parent / name).read_bytes()).hexdigest() != digest:
-                  raise SystemExit("Incorrect digest")
-          bom, = Path("unpacked").glob("*.cdx.json")
-          names = {p["name"] for p in json.loads(bom.read_bytes())["components"]}
-          if not {"shachofen-core", "shachofen-cli"} <= names or "shachofen-v2" in names:
-              raise SystemExit("Unexpected default build inventory")
-          PY
+          python -O tools/verify_candidate.py dist unpacked "$TARGET"
           python tools/check_candidate.py "unpacked/$exe" --report "dist/shachofen-$TARGET-startup.json"
       - uses: actions/upload-artifact@v6
         with:

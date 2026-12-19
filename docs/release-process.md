@@ -71,6 +71,32 @@ selected for the default CLI and target. Registry hashes identify crate
 archives. It does not attest to the final executable or enumerate native
 libraries. Separate SHA-256 files cover the tarball, build record and inventory.
 
+## Stable release signatures
+
+Before publishing a stable tag, require the applicable v1 and v2 gates,
+an approved full commit ID and a trusted maintainer SSH public key.
+Confirm its SHA256 fingerprint through an independent channel. The
+release maintainer signs the annotated Git tag with that key and signs
+the exact manifest with `ssh-keygen -Y sign -f "$SIGNING_KEY" -n "shachofen-release-$tag" "$dir/SHA256SUMS"`.
+Keep the signing key outside the download directory. List only payloads
+in the manifest. Upload the detached `SHA256SUMS.sig` beside it.
+
+On a separate machine with the tag fetched, run from a trusted checkout
+with the public key and previously confirmed fingerprint.
+
+```bash
+python tools/verify_release.py "$dir" "$tag" --before-publication \
+  --key "$public_key" --fingerprint "$fingerprint" --commit "$reviewed_commit"
+```
+
+After publication, download the complete asset set into a fresh directory
+and repeat without `--before-publication`. This also requires the Sigstore
+bundle. If the job fails, suspend distribution, check the tag and manifest,
+and retry the signing job only for unchanged inputs. Investigate any
+mismatch and issue a new version for changed bytes. Never replace a tag
+or overwrite a bundle. The legacy alpha is exempt from maintainer
+signatures and remains a preview.
+
 ## Sigstore release checksums
 
 [Sign release checksums](../.github/workflows/sign-release.yml) uses GitHub

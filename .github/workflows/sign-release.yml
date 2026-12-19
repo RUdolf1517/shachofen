@@ -61,6 +61,10 @@ jobs:
                   raise SystemExit("Invalid checksum entry")
               files.append(match[1])
           names.remove("SHA256SUMS")
+          if "-" not in os.environ["TAG"]:
+              if "SHA256SUMS.sig" not in names:
+                  raise SystemExit("Missing detached maintainer signature")
+              names.remove("SHA256SUMS.sig")
           if not files or sorted(files) != sorted(names):
               raise SystemExit("Manifest must cover exactly the release files")
           PY

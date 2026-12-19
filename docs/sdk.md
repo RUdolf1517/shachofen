@@ -158,6 +158,14 @@ before linking and on a destination collision. Other errors may leave
 credentials. The Electron worker verifies key wrapping before publishing
 the wrapped key. A failed second publication can leave that key file.
 
+During publication the Electron worker raises `PublicationError`. Its
+`committed` array contains absolute paths confirmed by this operation,
+in order. For example, cancellation after wrapping or an existing
+ciphertext destination can leave only the key path. Inspect `cause`,
+`code` and any `temporaryPath` before reconciling. Never delete an
+existing destination on the basis of an error. Cancellation keeps the
+`AbortError` name. Do not send local paths or keys to the renderer.
+
 ### Native storage checks
 
 On Linux install GNOME Keyring, D-Bus, gdbus and Python keyring. Run
@@ -171,7 +179,9 @@ For Windows and macOS use a disposable OS account with Python keyring.
 Run `python sdk/test_native_store.py PATH_TO_BRIDGE` with the native binary.
 The hosted SDK jobs use disposable runner accounts, a temporary macOS
 keychain and the downloaded bridge. They check cancellation after storage,
-collision rollback, recovery with a fresh provider and deletion. Keep
+collision rollback, recovery in a separate Python process and deletion.
+The reader receives the credential identifier on stdin and retrieves
+the key from the OS provider using the same service namespace. Keep
 the job results with the candidate. These tests do not establish Windows
 ACL policy or exercise a live Electron runtime.
 

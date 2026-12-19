@@ -11,11 +11,24 @@ function checkStore(store) {
   }
 }
 
-async function publish(destination, data, signal) {
+// Include only links confirmed by this operation. An existing destination
+// may belong to another writer and is never removed during recovery.
+export class PublicationError extends Error {
+  constructor(cause, committed, temporaryPath) {
+    super('desktop publication failed', { cause });
+    this.name = cause?.name === 'AbortError' ? 'AbortError' : 'PublicationError';
+    this.code = cause?.code;
+    this.committed = Object.freeze([...committed]);
+    this.temporaryPath = temporaryPath;
+  }
+}
+
+async function publish(destination, data, signal, committed) {
   signal.throwIfAborted();
   const path = resolve(destination);
   const temp = join(dirname(path), randomUUID());
   const file = await open(temp, 'wx', 0o600);
+  let failure;
   try {
     try {
       await file.writeFile(data, { signal });
@@ -25,8 +38,29 @@ async function publish(destination, data, signal) {
     }
     signal.throwIfAborted();
     await link(temp, path);
-  } finally {
+    committed.push(path);
+  } catch (cause) {
+    failure = new PublicationError(cause, committed);
+  }
+  try {
     await unlink(temp);
+  } catch (cleanup) {
+    if (failure) {
+      failure.temporaryPath = temp;
+      throw failure;
+    }
+    throw new PublicationError(cleanup, committed, temp);
+  }
+  if (failure) throw failure;
+}
+
+async function publishAll(files, signal) {
+  const committed = [];
+  try {
+    for (const [path, data] of files) await publish(path, data, signal, committed);
+  } catch (cause) {
+    if (cause instanceof PublicationError) throw cause;
+    throw new PublicationError(cause, committed);
   }
 }
 
@@ -47,8 +81,7 @@ export function desktop(api, store) {
         } finally {
           verified.fill(0);
         }
-        await publish(keyPath, wrapped, signal);
-        await publish(destination, wire, signal);
+        await publishAll([[keyPath, wrapped], [destination, wire]], signal);
       } finally {
         key.fill(0);
       }
@@ -60,7 +93,7 @@ export function desktop(api, store) {
       try {
         const data = await api.open(key, wire);
         try {
-          await publish(destination, data, signal);
+          await publishAll([[destination, data]], signal);
         } finally {
           data.fill(0);
         }

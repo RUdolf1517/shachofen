@@ -1,4 +1,5 @@
 """Run with python tools/test_release_checks.py."""
+from contextlib import chdir
 import subprocess
 import sys
 import tempfile
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 from check_draft_compatibility import check
 from verify_release import verify
+from verify_candidate import verify as verify_candidate
 from check_streaming import check as check_stream
 from measure_profiles import run, scratch_sample
 from package_candidate import check_architecture, check_linkage, digest, verify_binary
@@ -58,21 +60,21 @@ class ReleaseChecks(unittest.TestCase):
             line = f"{digest(asset)}  {asset.name}\n"
             manifest.write_text(line)
             (root / "SHA256SUMS.sigstore.json").touch()
-            verify(root, "v1.0.0")
+            verify(root, "v1.0.0-rc.1")
             self.assertIn("https://github.com/RUdolf1517/shachofen/.github/workflows/"
-                          "sign-release.yml@refs/tags/v1.0.0", cosign.call_args.args[0])
+                          "sign-release.yml@refs/tags/v1.0.0-rc.1", cosign.call_args.args[0])
             self.assertTrue(cosign.call_args.kwargs["check"])
             for invalid in ("", line + line, line.replace("example", "../example")):
                 manifest.write_text(invalid)
                 with self.assertRaises(ValueError):
-                    verify(root, "v1.0.0")
+                    verify(root, "v1.0.0-rc.1")
             manifest.write_text(line)
             asset.write_bytes(b"changed")
             with self.assertRaisesRegex(ValueError, "digest mismatch"):
-                verify(root, "v1.0.0")
+                verify(root, "v1.0.0-rc.1")
             cosign.side_effect = subprocess.CalledProcessError(1, "cosign")
             with self.assertRaises(subprocess.CalledProcessError):
-                verify(root, "v1.0.0")
+                verify(root, "v1.0.0-rc.1")
 
     @unittest.skipUnless(sys.platform == "linux", "requires Linux wait4")
     def test_stream_requires_both_successful_stages(self):
@@ -85,6 +87,65 @@ class ReleaseChecks(unittest.TestCase):
             with self.assertRaises(subprocess.CalledProcessError) as failure:
                 check_stream(binary, source)
             self.assertEqual(failure.exception.returncode, 7)
+
+    def test_stable_preflight(self):
+        with tempfile.TemporaryDirectory() as work, chdir(work):
+            key = Path(work) / "fixture"
+            public = key.with_suffix(".pub")
+            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key], check=True)
+            fingerprint = subprocess.check_output(["ssh-keygen", "-lf", public], text=True).split()[1]
+            git = ["git", "-c", "user.name=Test", "-c", "user.email=t@example.invalid",
+                   "-c", "gpg.format=ssh", "-c", f"user.signingKey={key}"]
+            subprocess.run([*git, "init", "-q"], check=True)
+            subprocess.run([*git, "commit", "--allow-empty", "-qm", "test"], check=True)
+            commit = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
+            tag = "v1.0.0"
+            subprocess.run([*git, "tag", "-s", tag, "-m", "fixture"], check=True)
+            root = Path("release")
+            root.mkdir()
+            asset = root / "example.tgz"
+            asset.write_bytes(b"fixture")
+            manifest = root / "SHA256SUMS"
+            manifest.write_bytes(f"{digest(asset)}  {asset.name}\n".encode())
+            subprocess.run(["ssh-keygen", "-Y", "sign", "-f", key, "-n",
+                            f"shachofen-release-{tag}", manifest], check=True)
+            opts = dict(key=public, fingerprint=fingerprint, commit=commit, before_publication=True)
+            verify(root, tag, **opts)
+            for bad in ({"commit": "f" * 40}, {"fingerprint": "SHA256:wrong"}):
+                with self.assertRaises(ValueError):
+                    verify(root, tag, **(opts | bad))
+            with self.assertRaisesRegex(ValueError, "missing signed"):
+                verify(root, tag, key=public, fingerprint=fingerprint)
+            manifest.write_bytes(b"changed")
+            with self.assertRaises(subprocess.CalledProcessError):
+                verify(root, tag, **opts)
+
+    def test_candidate_sidecars(self):
+        for sdk in (False, True):
+            with tempfile.TemporaryDirectory() as work:
+                root = Path(work)
+                dist = root / "dist"
+                dist.mkdir()
+                target = "aarch64-apple-darwin"
+                head = "a" * 40
+                prefix = f"shachofen-sdk-draft-{head}-" if sdk else "shachofen-"
+                checks = []
+                for suffix in (".tar.gz", ".cdx.json", ".build.json"):
+                    file = dist / (prefix + target + suffix)
+                    file.write_bytes(b"fixture")
+                    sidecar = dist / (file.name + ".sha256")
+                    sidecar.write_text(f"{digest(file)}  {file.name}\n", newline="")
+                    checks.append(sidecar)
+                for sidecar in checks:
+                    original = sidecar.read_bytes()
+                    sidecar.unlink()
+                    with self.assertRaisesRegex(ValueError, "three sidecars"):
+                        verify_candidate(dist, root / "unpacked", target, head, sdk)
+                    sidecar.write_bytes(b"0" * 64 + original[64:])
+                    with self.assertRaisesRegex(ValueError, "invalid checksum"):
+                        verify_candidate(dist, root / "unpacked", target, head, sdk)
+                    sidecar.write_bytes(original)
+                self.assertFalse((root / "unpacked").exists())
 
     def test_native_headers(self):
         with tempfile.TemporaryDirectory() as work:
