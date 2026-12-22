@@ -41,7 +41,7 @@ def check(binary, source):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("binary", type=Path)
+    parser.add_argument("binary", type=measurement_report.executable)
     parser.add_argument("--mib", type=int, default=1024)
     parser.add_argument("--corpus", action="store_true")
     measurement_report.options(parser, "streaming.json")

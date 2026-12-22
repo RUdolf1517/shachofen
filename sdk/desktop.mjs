@@ -11,7 +11,15 @@ function checkStore(store) {
   }
 }
 
-async function publish(destination, data, signal) {
+export class CommittedCleanupError extends Error {
+  constructor(destination, temporaryPath, stage, cause) {
+    super('destination committed but temporary file cleanup failed', { cause });
+    this.name = 'CommittedCleanupError';
+    Object.assign(this, { committed: true, destination, temporaryPath, stage });
+  }
+}
+
+async function publish(destination, data, signal, stage) {
   signal.throwIfAborted();
   const path = resolve(destination);
   const temp = join(dirname(path), randomUUID());
@@ -25,8 +33,20 @@ async function publish(destination, data, signal) {
     }
     signal.throwIfAborted();
     await link(temp, path);
-  } finally {
+  } catch (primary) {
+    try {
+      await unlink(temp);
+    } catch (cleanup) {
+      const error = new AggregateError([primary, cleanup], 'publication and cleanup failed', { cause: primary });
+      Object.assign(error, { stage, temporaryPath: temp, destination: path, code: primary?.code });
+      throw error;
+    }
+    throw primary;
+  }
+  try {
     await unlink(temp);
+  } catch (cause) {
+    throw new CommittedCleanupError(path, temp, stage, cause);
   }
 }
 
@@ -47,8 +67,8 @@ export function desktop(api, store) {
         } finally {
           verified.fill(0);
         }
-        await publish(keyPath, wrapped, signal);
-        await publish(destination, wire, signal);
+        await publish(keyPath, wrapped, signal, 'wrapped-key');
+        await publish(destination, wire, signal, 'archive');
       } finally {
         key.fill(0);
       }
@@ -60,7 +80,7 @@ export function desktop(api, store) {
       try {
         const data = await api.open(key, wire);
         try {
-          await publish(destination, data, signal);
+          await publish(destination, data, signal, 'plaintext');
         } finally {
           data.fill(0);
         }

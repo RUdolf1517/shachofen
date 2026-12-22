@@ -13,6 +13,30 @@ import measurement_report
 
 
 class Collectors(unittest.TestCase):
+    def test_executable(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            (root / "bin").mkdir()
+            for exe in (root / "fixture", root / "bin/fixture"):
+                exe.touch(mode=0o755)
+            from contextlib import chdir
+            with chdir(root), patch.dict(os.environ, PATH=str(root / "bin")):
+                self.assertEqual(measurement_report.executable("fixture"), root / "bin/fixture")
+                self.assertEqual(measurement_report.executable("./fixture"), root / "fixture")
+                with self.assertRaises(ValueError):
+                    measurement_report.executable("missing")
+
+    def test_profiles(self):
+        from measure_profiles import preflight
+        report = (b"draft=0x89 cipher=1 parity=0 compression=zstd chunk_size=65536\n"
+                  b"authenticated=data repaired=[]\n")
+        for data in (b"demo", report):
+            with patch("subprocess.check_output", side_effect=[b"demo", data]):
+                with self.assertRaises(ValueError):
+                    preflight("fixture", "0x8A")
+        with patch("subprocess.check_output", side_effect=[b"demo", report]):
+            preflight("fixture", "0x89")
+
     def test_deadline(self):
         for prefix in ("", "os.write(1, b'x')", "os.close(1)"):
             code = f"import os,time\n{prefix}\ntime.sleep(30)"

@@ -110,3 +110,10 @@ concurrent build and test load. Temporary storage for decoding can exceed
 the plaintext size even when PGN is small. RSS includes launcher effects.
 Random payloads, other profiles and isolated resource gates remain open.
 The 8 MiB SDK message limit is unchanged.
+
+Before timing, both profile tools encode a four-byte probe and inspect
+the result. The v2 check requires the requested draft, cipher, compression,
+chunk size, parity and intact authenticated data. The stream check only
+buffers the probe. Run `python3 tools/measure_profiles.py target/release/shachofen --probe-only`
+to check all profiles without recording measurements. Use an explicit
+path such as `./shachofen` to select a local build over a PATH entry.

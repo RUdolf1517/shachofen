@@ -1,5 +1,6 @@
 """Linux release measurements with synthetic input and disposable credentials."""
 import argparse
+import measurement_report
 from concurrent.futures import ThreadPoolExecutor
 import csv
 import hashlib
@@ -19,6 +20,31 @@ PROFILES = {
     "0x89": ["--ecc", "0", "--compress"],
     "0x8A": ["--compress"],
 }
+
+
+def preflight(binary, profile):
+    """Probe the writer outside the timed interval with a small synthetic payload."""
+    with tempfile.TemporaryDirectory() as work:
+        key = Path(work) / "key"
+        key.write_bytes(os.urandom(32))
+        opts = [] if profile == "v0" else ["--format", "v2", "--key-file", key]
+        data = b"demo"
+        archive = subprocess.check_output(
+            [binary, "encode", "-q", *opts, *PROFILES[profile], "-", "-"],
+            input=data, timeout=60)
+        report = subprocess.check_output(
+            [binary, "inspect", *opts, "-"], input=archive, timeout=60).decode("ascii").splitlines()
+        if profile == "v0":
+            expected = {"payload_bytes": "4", "games": "1"}
+        else:
+            expected = {"draft": profile.lower(), "cipher": "1", "chunk_size": "65536",
+                        "parity": "0" if profile in ("0x87", "0x89") else "2",
+                        "compression": "zstd" if profile in ("0x89", "0x8A") else "none"}
+            if not report or report[-1] != "authenticated=data repaired=[]":
+                raise ValueError("unverified profile probe")
+        fields = dict(token.split("=", 1) for token in report[0].split()) if report else {}
+        if any(fields.get(k) != v for k, v in expected.items()):
+            raise ValueError(f"unexpected benchmark profile for {profile}")
 
 
 def scratch_sample(directory, scratch):
@@ -114,16 +140,21 @@ def measure(binary, size, kind, profiles, writer):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("binary", type=Path)
+    parser.add_argument("binary", type=measurement_report.executable)
     parser.add_argument("--bytes", type=int, nargs="+", default=[1024])
     parser.add_argument("--kind", choices=["random", "zeros"], default="random")
     parser.add_argument("--profiles", choices=PROFILES, nargs="+", default=list(PROFILES))
+    parser.add_argument("--probe-only", action="store_true")
     args = parser.parse_args()
     if not sys.platform.startswith("linux") or not all(0 < n <= 1 << 30 for n in args.bytes):
         parser.error("Linux and 1 through 1073741824 bytes required")
+    for profile in args.profiles:
+        preflight(args.binary, profile)
+    if args.probe_only:
+        sys.exit(0)
     writer = csv.writer(sys.stdout, lineterminator="\n")
     writer.writerow(["input", "bytes", "profile", "pgn_bytes", "games",
                      "encode_s", "encode_rss_KiB", "encode_tmp_bytes",
                      "decode_s", "decode_rss_KiB", "decode_tmp_bytes"])
     for size in args.bytes:
-        measure(args.binary.resolve(), size, args.kind, args.profiles, writer)
+        measure(args.binary, size, args.kind, args.profiles, writer)

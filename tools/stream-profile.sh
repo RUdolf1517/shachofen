@@ -6,6 +6,7 @@ profile=${2:?expected profile}
 kind=${3:?expected random or zeros}
 bytes=${4:-1073741824}
 [[ $bytes =~ ^[1-9][0-9]{0,9}$ && $bytes -le 1073741824 ]] || exit 2
+python3 "$(dirname "$0")/measure_profiles.py" "$binary" --profiles "$profile" --probe-only
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export TMPDIR="$work"

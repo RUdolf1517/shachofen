@@ -175,6 +175,13 @@ fn report_archive(a: &Archive<impl Records>, opts: &Options, mut out: impl Write
 }
 fn convert(p: &Paths, encode: bool) -> Result<()> {
     let opts = &p.draft;
+    let source = opts.key_file.as_ref().or(opts.passphrase_file.as_ref());
+    if let Some(path) = source.filter(|_| p.force && p.output.as_os_str() != "-") {
+        let credential = path.canonicalize().map_err(|_| KEY)?;
+        if p.output.try_exists()? && p.output.canonicalize()? == credential {
+            return Err(Failure(2, "output would replace credential file"));
+        }
+    }
     let key = opts.credential()?;
     output(p, |out| {
         if encode {

@@ -155,5 +155,37 @@ jobs:
         run: |
           cargo build --release --locked -p shachofen-cli --features v2-draft --target-dir target/draft
           python tools/check_draft_compatibility.py target/draft/release/shachofen
+          python tools/measure_profiles.py target/draft/release/shachofen --probe-only
+          bash tools/stream-profile.sh target/draft/release/shachofen 0x8A zeros 32
       - run: cargo build --locked --example rules
       - run: python tools/check_rules.py target/debug/examples/rules
+
+  published-preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Fetch pinned preview assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download v2.0.0-alfa -R RUdolf1517/shachofen -D "$RUNNER_TEMP/preview"
+      - name: Verify Sigstore manifest and exercise both released adapters
+        run: |
+          cd "$RUNNER_TEMP"
+          curl --retry 3 -fsSL https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64 -o cosign
+          echo '318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6  cosign' | sha256sum -c -
+          chmod +x cosign
+          PATH="$RUNNER_TEMP:$PATH" python "$GITHUB_WORKSPACE/tools/verify_release.py" preview v2.0.0-alfa
+          mkdir native adapters
+          tar -xzf preview/*.tar.gz -C native
+          cp "$(find native -type f -name shachofen-bridge)" preview/*.whl preview/*.tgz adapters/
+          python "$GITHUB_WORKSPACE/tools/adapter_manifest.py" adapters --create
+          PYTHON=python bash "$GITHUB_WORKSPACE/tools/check_sdk_install.sh" --verify adapters

@@ -38,7 +38,7 @@ These tests do not cover a 1 GiB random payload in PGN. The
 
 | Issue | Current constraint | Evidence needed to close |
 |---|---|---|
-| [#11 Desktop](https://github.com/RUdolf1517/shachofen/issues/11) | Linux GNOME Keyring passed. Native Windows, macOS and Electron sessions remain untested | Restart recovery, locked-store failures, permissions and cleanup on each platform |
+| [#11 Desktop](https://github.com/RUdolf1517/shachofen/issues/11) | Linux GNOME Keyring passed. CI exercises native Python stores across three OS families. Electron uses a test double | Restart recovery, locked-store failures, permissions and cleanup on each platform |
 | [#12 CI](https://github.com/RUdolf1517/shachofen/issues/12) | The default CLI build excludes v2. All-feature builds and SDK packages have separate checks | Verify [CI](../.github/workflows/ci.yml) and [candidate archives](../.github/workflows/candidates.yml) at the same commit |
 | [#13 Sustained fuzzing](https://github.com/RUdolf1517/shachofen/issues/13) | Two of six decode jobs failed. Duration records for the full suite are incomplete | Investigate failures privately and retain [repeat run evidence](fuzzing.md). Report aggregate parallel hours separately |
 | [#14 Resource tests](https://github.com/RUdolf1517/shachofen/issues/14) | The two 1 GiB tests cover part of the matrix. Random PGN runs require extended dedicated runner time | Repeat the [matrix](benchmarks.md) three times per profile and input type, measuring memory, disk and time in isolation |
