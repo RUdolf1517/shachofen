@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 parser = argparse.ArgumentParser()
-parser.add_argument("binary")
+parser.add_argument("binary", type=measurement_report.executable)
 parser.add_argument("--mib", type=int, default=1)
 measurement_report.options(parser, "throughput.json")
 args = parser.parse_args()

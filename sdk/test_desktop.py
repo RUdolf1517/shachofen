@@ -7,7 +7,8 @@ import unittest
 
 from unittest.mock import patch
 
-from desktop import CommittedCleanupError, Desktop, publish
+import os
+from desktop import PublicationUnknownError, CommittedCleanupError, Desktop, publish
 from shachofen import Shachofen
 
 api = Shachofen(Path(sys.argv.pop(1)).resolve(strict=True))
@@ -28,6 +29,24 @@ class Memory:
 
 
 class Files(unittest.TestCase):
+    def test_unknown_link(self):
+        link = os.link
+        for committed in (False, True):
+            def uncertain(src, dst):
+                if committed:
+                    link(src, dst)
+                raise OSError("no acknowledgement")
+
+            with tempfile.TemporaryDirectory() as root:
+                store = Memory()
+                path = Path(root, "output")
+                with patch("desktop.os.link", uncertain), self.assertRaises(PublicationUnknownError) as ctx:
+                    Desktop(api, store, "test").encrypt(b"test", path, Event())
+                self.assertIsNone(ctx.exception.committed)
+                self.assertIn(("test", ctx.exception.identifier), store.items)
+                self.assertIsInstance(ctx.exception.__cause__, OSError)
+                self.assertEqual(path.exists(), committed)
+
     def test_cancel_during_store(self):
         stop = Event()
 

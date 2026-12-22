@@ -113,3 +113,20 @@ Unsigned CI bundles cannot pass this release check.
 
 Only use files explicitly listed in the verified manifest. See the
 [Sigstore blob signing guide](https://docs.sigstore.dev/cosign/signing/signing_with_blobs/).
+
+### Preview installation check
+
+The published-preview CI job downloads the Linux x86-64 GNU preview and
+both adapters from the pinned alpha release. It verifies the signed
+manifest and package hashes before extracting or installing anything,
+then tests the wheel and npm package offline against that release's bridge.
+The local adapter manifest binds the extracted files for the install test.
+Only the upstream release manifest carries the Sigstore signature.
+
+Match Rust source, bridge, Python wheel and npm archive by revision and
+platform. A preview update may require the previous reader even within
+one package version. Keep previews out of stable channels. For stable
+packages, require the [v1 criteria](v1-criteria.md) and, for encrypted
+features, the [v2 criteria](v2-criteria.md) before publication. Test the
+signed artifacts on each advertised target. CI builds for other platforms
+remain candidates until released and verified.

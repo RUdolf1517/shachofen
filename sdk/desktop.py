@@ -21,6 +21,17 @@ def system_store():
     return Keyring()
 
 
+class PublicationUnknownError(OSError):
+    """The link may have succeeded. Reconcile the destination before retrying."""
+
+    committed = None
+
+    def __init__(self, destination, identifier):
+        super().__init__("destination publication uncertain")
+        self.destination = destination
+        self.identifier = identifier
+
+
 class CommittedCleanupError(OSError):
     """The destination exists. Retain the identifier and clean up the private copy."""
 
@@ -56,6 +67,8 @@ def publish(destination, data, cancelled, *, before_commit=None, rollback=None, 
                 if rollback is not None:
                     rollback()
                 raise
+            except OSError as error:
+                raise PublicationUnknownError(path, identifier) from error
         except BaseException as original:
             try:
                 out.close()

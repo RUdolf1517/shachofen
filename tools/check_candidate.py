@@ -93,10 +93,9 @@ def check(binary, work):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("binary", type=Path)
+    parser.add_argument("binary", type=measurement_report.executable)
     measurement_report.options(parser, "startup.json")
     args = parser.parse_args()
-    args.binary = args.binary.resolve()
     with tempfile.TemporaryDirectory() as tmp:
         samples = check(args.binary, Path(tmp))
     measurement_report.save(args, "startup", samples,

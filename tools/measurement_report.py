@@ -4,7 +4,15 @@ import json
 import os
 import platform
 import subprocess
+import shutil
 from pathlib import Path
+
+
+def executable(name):
+    path = shutil.which(name)
+    if path is None:
+        raise ValueError(f"executable not found: {name}")
+    return Path(path).absolute()
 
 
 def options(parser, default):

@@ -43,3 +43,32 @@ try {
 } finally {
   await rm(root, { recursive: true });
 }
+
+// Simulate cleanup failures after link, collision and cancellation.
+const fs = (await import('node:fs/promises')).default;
+const { syncBuiltinESMExports } = await import('node:module');
+const { unlink, link } = fs;
+const dir = await mkdtemp(join(tmpdir(), 'cleanup-'));
+const dest = join(dir, 'out');
+const cleanup = new Error('cleanup');
+const fake = desktop({ open: async () => Buffer.from('ok') }, {
+  isEncryptionAvailable: () => true,
+  getSelectedStorageBackend: () => 'gnome_libsecret',
+  decryptString: () => Buffer.alloc(32).toString('base64'),
+});
+const attempt = () => fake.decrypt(null, null, dest, new AbortController().signal);
+try {
+  fs.unlink = async () => { throw cleanup; };
+  syncBuiltinESMExports();
+  await assert.rejects(attempt(), e => e.committed && e.stage === 'plaintext' &&
+    e.destination === dest && e.cause === cleanup && !!e.temporaryPath);
+  assert.equal(await readFile(dest, 'utf8'), 'ok');
+  await assert.rejects(attempt(), e => e.cause.code === 'EEXIST' && e.errors[1] === cleanup);
+  fs.link = async () => { throw new DOMException('cancelled', 'AbortError'); };
+  syncBuiltinESMExports();
+  await assert.rejects(attempt(), e => e.cause.name === 'AbortError' && e.errors[1] === cleanup);
+} finally {
+  Object.assign(fs, { unlink, link });
+  syncBuiltinESMExports();
+  await rm(dir, { recursive: true });
+}

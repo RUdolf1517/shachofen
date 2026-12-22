@@ -391,3 +391,33 @@ fn validate_ranges_before_credentials_with_open_stdin() {
         assert!(!dest.exists());
     }
 }
+
+#[test]
+fn force_preserves_credential_sources() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("credential");
+    fs::write(&path, [7; 32]).unwrap();
+    for flag in ["--key-file", "--passphrase-file"] {
+        for (mode, format) in [("encode", "v2"), ("decode", "v2"), ("decode", "auto")] {
+            cargo_bin_cmd!("shachofen")
+                .current_dir(dir.path())
+                .args([mode, "--format", format, "--force", flag])
+                .arg(&path)
+                .args(["-", "./credential"])
+                .assert()
+                .code(2);
+            assert_eq!(fs::read(&path).unwrap(), [7; 32]);
+        }
+    }
+    let other = dir.path().join("other");
+    fs::write(&other, "old").unwrap();
+    cli("encode")
+        .args(["--force", "--ecc", "0", "--key-file"])
+        .arg(&path)
+        .arg("-")
+        .arg(&other)
+        .write_stdin("x")
+        .assert()
+        .success();
+    assert_ne!(fs::read(other).unwrap(), b"old");
+}

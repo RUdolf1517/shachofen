@@ -225,3 +225,24 @@ Node exports `shachofen` from `shachofen-draft` and `desktop` from
 applications provide keyring or Electron separately. These offline
 packages reuse development version numbers. Use a fresh environment
 per revision and keep the exact local artifacts for repeat testing.
+
+### Publication errors and recovery
+
+Python raises `PublicationUnknownError` when the filesystem cannot confirm
+a link. Save `identifier` with `destination` privately. When `committed` is
+`None`, retain the credential and original, check the destination and verify
+recovery before retrying. Never assume that an existing file belongs to
+this operation. The original error is available through `__cause__`.
+
+Electron reports `CommittedCleanupError` with `committed === true`,
+`destination`, `temporaryPath` and `stage` (wrapped-key, archive or plaintext).
+If only the wrapped key committed, the archive step has not run. After
+checking both names refer to the same file, remove the extra staging name
+inside the private directory. A simultaneous operation and cleanup failure
+produces an AggregateError with the original error in `cause`. Reconcile
+both paths before retrying. Keep paths and identifiers out of public logs.
+
+Native store tests start a separate Python worker for recovery on Windows,
+macOS and Linux. Electron tests exercise the main-process helper with a
+store double. Test the actual safeStorage backend in the target application
+before deployment.
